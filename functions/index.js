@@ -9,6 +9,11 @@ const twilio = require('twilio');
 const crypto = require('crypto');
 const {classifySmsSendFailure} = require('./sms-send-outcome-policy');
 const QRCode = require('qrcode');
+const projectRecordPolicy = require('./project-record-policy');
+const { createProjectRecordService } = require('./project-record-service');
+const { verifyProjectActor } = require('./project-record-auth');
+const { createProjectCrewService } = require('./project-crew-service');
+const { createEmployeeCertificationOwnerReader } = require('./employee-certification-owner');
 const { selectCurrentCertifications, accepted: acceptedCertification, dateOnly: certificationDateOnly } = require('./employee-certification-renewal');
 const {
   evaluateDailyAccessTransaction,
@@ -21,6 +26,35 @@ const {evaluateOfficeAuthority,normalizeUsPhone,renderSmsMessage}
 admin.initializeApp();
 
 const db = admin.firestore();
+const projectRecords = createProjectRecordService({ db,
+  timestamp: () => admin.firestore.FieldValue.serverTimestamp(), documentId: () => admin.firestore.FieldPath.documentId(),
+  fromDate: date => admin.firestore.Timestamp.fromDate(date) });
+async function projectRecordCall(request, operation) {
+  try {
+    const actor = await verifyProjectActor(request, admin.auth());
+    return await projectRecords[operation](actor, request.data || {});
+  } catch (error) {
+    const codes = ['unauthenticated', 'permission-denied', 'invalid-argument', 'failed-precondition', 'aborted', 'already-exists', 'resource-exhausted'];
+    if (codes.includes(error.code)) throw new HttpsError(error.code, error.message);
+    throw new HttpsError('unavailable', 'The protected operation could not be confirmed. Reload before trying again.');
+  }
+}
+exports.manageProjectRecordV1 = onCall({ region: 'us-central1', timeoutSeconds: 60, memory: '256MiB' }, request => projectRecordCall(request, 'mutate'));
+exports.listProjectRecordsV1 = onCall({ region: 'us-central1', timeoutSeconds: 60, memory: '256MiB' }, request => projectRecordCall(request, 'list'));
+exports.projectSignatureV1 = onCall({ region: 'us-central1', timeoutSeconds: 60, memory: '256MiB' }, request => projectRecordCall(request, 'signature'));
+const projectCrew = createProjectCrewService({ db, records: projectRecords,
+  timestamp: () => admin.firestore.FieldValue.serverTimestamp(), fromDate: date => admin.firestore.Timestamp.fromDate(date) });
+async function projectCrewCall(request, operation) {
+  try {
+    if (operation === 'submit') return await projectCrew.submit(request.data);
+    const actor = await verifyProjectActor(request, admin.auth());
+    return await projectCrew[operation](actor, request.data || {});
+  } catch (error) {
+    if (['unauthenticated', 'permission-denied', 'invalid-argument', 'failed-precondition', 'aborted', 'already-exists', 'resource-exhausted', 'not-found'].includes(error.code)) throw new HttpsError(error.code, error.message);
+    throw new HttpsError('unavailable', 'The crew operation could not be confirmed. Reload before trying again.');
+  }
+}
+exports.listProjectCrewV1 = onCall({ region: 'us-central1', timeoutSeconds: 60, memory: '256MiB' }, request => projectCrewCall(request, 'list'));
 const emailUsageAccounting = createEmailUsageAccounting({
   db, serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
   makeError: (code, message) => new HttpsError(code, message)
@@ -618,6 +652,36 @@ exports.sendAppText = onCall({
   }
 });
 
+// Project membership and an approved employee identity are independent. Never
+// use the first email match or a legacy accountUid to open a personnel record.
+async function readLinkedEmployeeCard(actor) {
+  const readOwner = createEmployeeCertificationOwnerReader({ db, authApi: admin.auth() });
+  try {
+    return await db.runTransaction(async tx => {
+      const { employee, facts } = await readOwner(tx, actor.uid);
+      if (facts.auth.email !== cleanEmail(actor.email)) return null;
+      const { intakeId } = facts.link;
+      let orientation = null;
+      if (intakeId) {
+        // Use only the exact intake validated in this same transaction.
+        const snap = await tx.get(db.doc('newHireIntakes/' + intakeId));
+        const row = snap.exists && snap.data();
+        if (!row || row.id !== intakeId || row.emailCanonical !== facts.auth.email) return null;
+        orientation = {
+          id: intakeId,
+          status: cleanText(row.status || row.orientationStatus || 'assigned', 40),
+          completed: Boolean(row.orientationComplete || row.orientationCompleted || row.completedAt
+            || String(row.status || '').toLowerCase() === 'complete')
+        };
+      }
+      return { employee, orientation };
+    }, { readOnly: true });
+  } catch {
+    // Missing, stale, ambiguous or unreadable links expose no personnel data.
+    return null;
+  }
+}
+
 exports.getMyEmployeeCenter = onCall({
   region: 'us-east1',
   invoker: 'public',
@@ -629,82 +693,30 @@ exports.getMyEmployeeCenter = onCall({
   const uid = request.auth.uid;
   const email = cleanEmail(request.auth.token?.email);
   const profile = await requireVerifiedActiveProfile(request.auth, 'Sign in to open My PAL.');
-  let employee = null;
-  const employeeQueries = [];
-  if (email) employeeQueries.push(db.collection('employees').where('email', '==', email).limit(1).get());
-  employeeQueries.push(db.collection('employees').where('accountUid', '==', uid).limit(1).get());
-  for (const promise of employeeQueries) {
-    const snap = await promise.catch(() => null);
-    if (snap && !snap.empty) {
-      employee = { id: snap.docs[0].id, ...(snap.docs[0].data() || {}) };
-      break;
-    }
-  }
-  const projectMap = new Map();
-  const projectQueries = [
-    db.collection('projects').where('memberUids', 'array-contains', uid).limit(50).get()
-  ];
-  if (email) projectQueries.push(db.collection('projects').where('memberEmails', 'array-contains', email).limit(50).get());
-  for (const promise of projectQueries) {
-    const snap = await promise.catch(() => null);
-    snap?.docs?.forEach(doc => projectMap.set(doc.id, { id: doc.id, ...(doc.data() || {}) }));
-  }
-  for (const projectId of (Array.isArray(employee?.assignedProjectIds) ? employee.assignedProjectIds : []).slice(0, 50)) {
-    const projectSnap = await db.collection('projects').doc(String(projectId)).get().catch(() => null);
-    if (projectSnap?.exists) projectMap.set(projectSnap.id, { id: projectSnap.id, ...(projectSnap.data() || {}) });
-  }
-  const projects = [...projectMap.values()];
+  const actor = await verifyProjectActor({ auth: request.auth }, admin.auth());
+  projectRecordPolicy.active(profile, uid);
+  const projectSnapshots = await db.collection('projects').where('approvedMemberUids', 'array-contains', uid).limit(50).get();
+  const projects = projectSnapshots.docs.map(doc => ({ ...doc.data(), id: doc.id }))
+    .filter(project => projectRecordPolicy.permissions(project, uid).includes('formsRead'));
   const history = [];
   for (const project of projects.slice(0, 20)) {
-    const snap = await db.collection('projects').doc(project.id).collection('fieldForms')
-      .where('submittedByUid', '==', uid).limit(25).get().catch(() => null);
-    snap?.docs?.forEach(doc => {
-      const row = doc.data() || {};
-      history.push({
-        id: doc.id, projectId: project.id, projectName: cleanText(project.name, 120),
-        formTitle: cleanText(row.formTitle, 160), formKey: cleanText(row.formKey, 100),
-        submittedAt: row.submittedAt?.toDate ? row.submittedAt.toDate().toISOString() : cleanText(row.localSubmittedAt, 80),
-        documentData: row.documentData && typeof row.documentData === 'object' ? JSON.parse(JSON.stringify(row.documentData)) : null
-      });
-    });
+    const page = await projectRecords.list(actor, { projectId: project.id, kind: 'fieldForms' });
+    history.push(...page.rows.filter(row => row.submittedByUid === uid
+      && (!Object.hasOwn(row, 'submittedBy') || row.submittedBy === uid)
+      && (!Object.hasOwn(row, 'projectId') || row.projectId === project.id)
+      && typeof row.id === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(row.id)));
   }
-  const knownHistoryIds = new Set(history.map(row => `${row.projectId}/${row.id}`));
-  const employeeFormsSnap = await db.collectionGroup('fieldForms').where('submittedByUid', '==', uid).limit(100).get().catch(() => null);
-  for (const formDoc of (employeeFormsSnap?.docs || [])) {
-    const projectRef = formDoc.ref.parent.parent;
-    if (!projectRef || knownHistoryIds.has(`${projectRef.id}/${formDoc.id}`)) continue;
-    const row = formDoc.data() || {};
-    const projectSnap = await projectRef.get().catch(() => null);
-    const project = projectSnap?.data() || {};
-    history.push({
-      id: formDoc.id, projectId: projectRef.id, projectName: cleanText(project.name || row.projectName, 120),
-      formTitle: cleanText(row.formTitle, 160), formKey: cleanText(row.formKey, 100),
-      submittedAt: row.submittedAt?.toDate ? row.submittedAt.toDate().toISOString() : cleanText(row.localSubmittedAt, 80),
-      documentData: row.documentData && typeof row.documentData === 'object' ? JSON.parse(JSON.stringify(row.documentData)) : null
-    });
-  }
+
   history.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
-  let orientation = null;
-  if (email) {
-    const intakeSnap = await db.collection('newHireIntakes').where('email', '==', email).limit(10).get().catch(() => null);
-    const intakes = (intakeSnap?.docs || []).map(doc => ({ id: doc.id, ...(doc.data() || {}) }));
-    intakes.sort((a, b) => String(b.updatedAt?.toDate?.()?.toISOString?.() || b.createdAt?.toDate?.()?.toISOString?.() || '').localeCompare(String(a.updatedAt?.toDate?.()?.toISOString?.() || a.createdAt?.toDate?.()?.toISOString?.() || '')));
-    if (intakes[0]) {
-      const row = intakes[0];
-      orientation = {
-        id: row.id,
-        status: cleanText(row.status || row.orientationStatus || 'assigned', 40),
-        completed: Boolean(row.orientationComplete || row.orientationCompleted || row.completedAt || String(row.status || '').toLowerCase() === 'complete')
-      };
-    }
-  }
-  // This legacy read route uses email matching, not strict linked-owner proof.
-  // Keep all new renewal metadata out until the owner-bound read adapter exists.
+  const card = await readLinkedEmployeeCard(actor);
+  const employee = card?.employee;
+  // Display existing certificate summaries only. Never send a stored download
+  // link or issue access to a renewal through the ordinary project endpoint.
   const certifications = (Array.isArray(employee?.certifications) ? employee.certifications : [])
     .filter(cert => cert && cert.renewalVersion === undefined && cert.submissionId === undefined);
   const currentCertifications = new Set(selectCurrentCertifications(certifications, localDateInTimeZone()));
   return {
-    ok: true,
+    ok: true, employeeRecordsAvailable: !!card,
     profile: {
       name: cleanText(employee?.name || profile.name || request.auth.token?.name || email, 120),
       email, phone: cleanText(employee?.phone || profile.phone, 40),
@@ -718,14 +730,13 @@ exports.getMyEmployeeCenter = onCall({
     certificationHistoryTruncated: certifications.length > 50,
     certifications: [...currentCertifications, ...certifications.filter(cert => !currentCertifications.has(cert))].slice(0, 50).map(cert => ({
       current: currentCertifications.has(cert),
-      reviewStatus: cert.reviewStatus || (acceptedCertification(cert) ? 'approved' : 'unavailable'),
+      reviewStatus: acceptedCertification(cert) ? 'approved' : 'unavailable',
       title: cleanText(cert.title || cert.type || cert.name || 'Certification', 120),
-      expirationDate: cleanText(cert.expirationDate || cert.expires || '', 40),
-      fileName: cleanText(cert.fileName || cert.name || '', 160), url: acceptedCertification(cert) ? cleanText(cert.url || '', 700) : ''
+      expirationDate: cleanText(cert.expirationDate || cert.expires || '', 40)
     })),
     projects: projects.map(project => ({ id: project.id, name: cleanText(project.name, 120), jobNumber: cleanText(project.jobNumber, 50), location: cleanText(project.location, 160) })),
     history: history.slice(0, 30),
-    orientation
+    orientation: card?.orientation || null
   };
 });
 
@@ -737,49 +748,40 @@ exports.submitEmployeeFieldForm = onCall({
   memory: '256MiB'
 }, async request => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in before submitting a PAL form.');
-  const profile = await requireVerifiedActiveProfile(request.auth, 'Sign in before submitting a PAL form.');
+  await requireVerifiedActiveProfile(request.auth, 'Sign in before submitting a PAL form.');
   const allowedForms = new Set(['harness-checklist','scissor-lift-inspection','scaffold-checklist','incident-report','decon-setup-checklist','ppe-inspection-checklist','respirator-checklist','demolition-safety-checklist']);
   const formKey = cleanText(request.data?.formKey, 100);
   if (!allowedForms.has(formKey)) throw new HttpsError('invalid-argument', 'This form is not available for employee submission.');
-  const projectName = cleanText(request.data?.projectName, 160);
-  const jobNumber = cleanText(request.data?.jobNumber, 80);
-  if (!projectName && !jobNumber) throw new HttpsError('invalid-argument', 'Enter the project name or PAL job number.');
+  const projectId = request.data?.projectId ?? '';
+  const projectName = request.data?.projectName ?? '', jobNumber = request.data?.jobNumber ?? '';
+  if (typeof projectId !== 'string' || (projectId && !/^[A-Za-z0-9:_-]{1,128}$/.test(projectId))
+      || typeof projectName !== 'string' || typeof jobNumber !== 'string'
+      || projectName.length > 160 || jobNumber.length > 80 || (!projectId && !projectName.trim() && !jobNumber.trim())) {
+    throw new HttpsError('invalid-argument', 'Enter the project name or PAL job number.');
+  }
   const rawDocument = request.data?.documentData;
   if (!rawDocument || typeof rawDocument !== 'object' || Array.isArray(rawDocument)) throw new HttpsError('invalid-argument', 'The form data is missing.');
   const serialized = JSON.stringify(rawDocument);
   if (serialized.length > 150000) throw new HttpsError('invalid-argument', 'This form is too large to submit.');
   const documentData = JSON.parse(serialized);
-  let projectDoc = null;
-  if (jobNumber) {
-    const snap = await db.collection('projects').where('jobNumber', '==', jobNumber).limit(1).get();
-    if (!snap.empty) projectDoc = snap.docs[0];
-  }
-  if (!projectDoc && projectName) {
-    const snap = await db.collection('projects').where('name', '==', projectName).limit(1).get();
-    if (!snap.empty) projectDoc = snap.docs[0];
-  }
-  if (!projectDoc) {
-    const snap = await db.collection('projects').limit(200).get();
-    const nameNeedle = projectName.toLowerCase();
-    const jobNeedle = jobNumber.toLowerCase();
-    projectDoc = snap.docs.find(doc => {
-      const row = doc.data() || {};
-      return (jobNeedle && String(row.jobNumber || '').trim().toLowerCase() === jobNeedle) ||
-        (nameNeedle && String(row.name || '').trim().toLowerCase() === nameNeedle);
-    }) || null;
-  }
-  if (!projectDoc) throw new HttpsError('not-found', 'No PAL project matched that project name or job number.');
-  const project = projectDoc.data() || {};
+  const actor = await verifyProjectActor(request, admin.auth());
+  // Legacy clients send the visible name/job number. Never pick the first
+  // global result or assume a truncated list is unambiguous.
+  const projects = db.collection('projects');
+  const docs = projectId ? [await projects.doc(projectId).get()]
+    : (await projects.where('approvedMemberUids', 'array-contains', actor.uid).limit(201).get()).docs;
+  const matches = docs.length > 200 ? [] : docs.filter(doc => doc.exists
+    && projectRecordPolicy.permissions(doc.data(), actor.uid).length > 0
+    && projectRecordPolicy.matchesDocumentProject(doc.data(), doc.id, {projectId, projectName, jobNumber}));
+  if (matches.length !== 1) throw new HttpsError('not-found', 'No PAL project matched that project name or job number. Check the assigned project.');
+  const [projectDoc] = matches, project = projectDoc.data();
+  const destination = {projectId:projectDoc.id, projectName:project.name || '', jobNumber:project.jobNumber || ''};
   const title = cleanText(request.data?.formTitle, 160) || 'PAL Safety Document';
-  const submission = {
-    formTitle: title, formKey, sourcePageId: formKey,
-    projectId: projectDoc.id, projectName: cleanText(project.name, 160), jobNumber: cleanText(project.jobNumber, 80),
-    submittedByName: cleanText(request.data?.submittedByName || profile.name || request.auth.token?.name || request.auth.token?.email, 160),
-    submittedByEmail: cleanEmail(request.auth.token?.email), submittedByUid: request.auth.uid,
-    submittedAt: admin.firestore.FieldValue.serverTimestamp(), localSubmittedAt: new Date().toISOString(), documentData
-  };
-  const ref = await projectDoc.ref.collection('fieldForms').add(submission);
-  return { ok: true, id: ref.id, projectId: projectDoc.id, projectName: submission.projectName, jobNumber: submission.jobNumber };
+  const requestId = typeof request.data.requestId === 'string' ? request.data.requestId : crypto.randomBytes(16).toString('hex');
+  const result = await projectRecords.mutate(actor, { action: 'save', kind: 'fieldForms', projectId: projectDoc.id,
+    recordId: 'employee_' + requestId, requestId, expectedVersion: 0,
+    record: { ...destination, formTitle: title, formKey, sourcePageId: formKey, documentData, localSubmittedAt: new Date().toISOString() } });
+  return { ok: true, id: result.id, projectId: projectDoc.id, projectName:cleanText(project.name,160), jobNumber:cleanText(project.jobNumber,80) };
 });
 
 exports.updateTextDeliveryStatus = onRequest({
@@ -1123,23 +1125,11 @@ function officeRole(profile = {}, email = '') {
 }
 
 async function assertDailyAccessProject(auth, projectId) {
-  if (!auth?.uid) throw new HttpsError('unauthenticated', 'Sign in before managing daily crew access.');
-  const cleanProjectId = cleanText(projectId, 160);
-  if (!cleanProjectId) throw new HttpsError('invalid-argument', 'Select a project.');
-  const profile = await requireVerifiedActiveProfile(auth, 'Sign in before managing daily crew access.');
-  const projectSnap = await db.collection('projects').doc(cleanProjectId).get();
-  if (!projectSnap.exists) throw new HttpsError('not-found', 'The selected project was not found.');
-  const email = cleanEmail(auth.token?.email);
-  if (!staffRole(profile, email)) throw new HttpsError('permission-denied', 'This account cannot manage daily crew access.');
-  const project = projectSnap.data() || {};
-  const member = officeRole(profile, email)
-    || project.createdBy === auth.uid
-    || (Array.isArray(project.memberUids) && project.memberUids.includes(auth.uid))
-    || (Array.isArray(project.memberEmails) && project.memberEmails.map(cleanEmail).includes(email))
-    || (Array.isArray(project.foremanUids) && project.foremanUids.includes(auth.uid))
-    || (Array.isArray(project.foremanEmails) && project.foremanEmails.map(cleanEmail).includes(email));
-  if (!member) throw new HttpsError('permission-denied', 'This project is not assigned to your account.');
-  return { profile, project:{ id:projectSnap.id, ...project }, email };
+  const actor = await verifyProjectActor({ auth }, admin.auth());
+  return db.runTransaction(async tx => {
+    const c = await projectRecords.context(tx, actor, projectId, 'crewManage');
+    return { profile: c.profile, project: { id: projectId, ...c.project }, email: actor.email, actor };
+  });
 }
 
 function formDate(form = {}) {
@@ -1177,53 +1167,12 @@ function dailyAccessExpiration(workDate) {
 }
 
 exports.createDailyAccessSession = onCall({ region:'us-central1', cors:true, timeoutSeconds:60, memory:'256MiB' }, async request => {
-  const workDate = validWorkDate(request.data?.workDate);
-  if (!workDate) throw new HttpsError('invalid-argument', 'Choose a valid work date.');
-  const selected = request.data?.forms || {};
-  if (!selected.safety && !selected.payroll && !selected.toolbox) throw new HttpsError('invalid-argument', 'Select at least one crew document.');
-  const access = await assertDailyAccessProject(request.auth, request.data?.projectId);
-  const formSnap = await db.collection('projects').doc(access.project.id).collection('fieldForms').orderBy('submittedAt', 'desc').limit(150).get();
-  const fieldForms = formSnap.docs.map(row => ({ id:row.id, ...row.data() }));
-  const forms = [];
-
-  if (selected.safety) {
-    const safety = newestMatchingForm(fieldForms, ['daily-safety-meeting','ai-daily-safety'], workDate);
-    if (!safety) throw new HttpsError('failed-precondition', 'Fill out and submit the Daily Safety Meeting for this project and date before generating the crew link.');
-    forms.push({ key:'safety', title:safety.formTitle || 'Daily Safety Meeting', shortLabel:'safety meeting', formId:safety.id, formKey:safety.formKey, employeeSummary:dailyAccessEmployeeSummary(safety) || 'Review the foreman’s daily safety meeting before signing.' });
-  }
-
-  if (selected.payroll) {
-    let payroll = newestMatchingForm(fieldForms, ['daily-payroll'], workDate);
-    if (!payroll) {
-      const payrollRef = await db.collection('projects').doc(access.project.id).collection('fieldForms').add({
-        formKey:'daily-payroll', formTitle:'Daily Payroll', projectId:access.project.id, projectName:access.project.name || '', jobNumber:access.project.jobNumber || '',
-        localSubmittedAt:new Date().toISOString(), submittedAt:admin.firestore.FieldValue.serverTimestamp(), submittedBy:request.auth.uid,
-        submittedByName:access.profile.name || request.auth.token?.name || access.email,
-        documentData:{ date:workDate, jobNumber:access.project.jobNumber || '', foreman:access.profile.name || request.auth.token?.name || access.email, weekOf:'', address:access.project.location || '', printedName:'', dateSigned:'', signature:'', rows:[], totals:{ regularHours:0, overtimeHours:0, totalHours:0 }, dailyAccessMaster:true, notes:'Daily Payroll created for employee QR check-in.' }
-      });
-      payroll = { id:payrollRef.id, formKey:'daily-payroll', formTitle:'Daily Payroll', documentData:{ date:workDate } };
-    }
-    forms.push({ key:'payroll', title:'Daily Payroll', shortLabel:'payroll check-in', formId:payroll.id, formKey:'daily-payroll', employeeSummary:dailyAccessEmployeeSummary(payroll) });
-  }
-
-  if (selected.toolbox) {
-    const toolbox = newestMatchingForm(fieldForms, ['weekly-toolbox-talk'], workDate);
-    if (!toolbox) throw new HttpsError('failed-precondition', 'Fill out and submit the Toolbox Talk for this project and date before adding it to the crew link.');
-    forms.push({ key:'toolbox', title:toolbox.formTitle || 'Weekly Toolbox Talk', shortLabel:'toolbox talk', formId:toolbox.id, formKey:toolbox.formKey, employeeSummary:dailyAccessEmployeeSummary(toolbox) || 'Review the toolbox talk before signing.' });
-  }
-
-  const token = crypto.randomBytes(24).toString('hex');
-  const link = `https://pal-safety-hub.web.app/projects.html?crewAccess=${encodeURIComponent(token)}`;
-  const expiresAt = dailyAccessExpiration(workDate);
-  const createdAtText = new Date().toISOString();
-  await db.collection('dailyAccessSessions').doc(token).set({
-    token, projectId:access.project.id, projectName:access.project.name || 'PAL Project', jobNumber:access.project.jobNumber || '', workDate,
-    forms, status:'Active', createdBy:request.auth.uid, createdByName:access.profile.name || request.auth.token?.name || access.email,
-    createdAt:admin.firestore.FieldValue.serverTimestamp(), createdAtText,
-    expiresAt:admin.firestore.Timestamp.fromDate(expiresAt), expiresAtText:expiresAt.toISOString(), submissionCount:0, updatedAt:admin.firestore.FieldValue.serverTimestamp()
-  });
+  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT;
+  if (!['pal-safety-hub', 'pal-safety-hub-staging'].includes(project)) throw new HttpsError('failed-precondition', 'Crew link environment is unavailable.');
+  const result = await projectCrewCall(request, 'create');
+  const link = 'https://' + project + '.web.app/projects.html?crewAccess=' + encodeURIComponent(result.token);
   const qrDataUrl = await QRCode.toDataURL(link, { errorCorrectionLevel:'M', width:360, margin:2, color:{ dark:'#1b3a5c', light:'#ffffff' } });
-  return { token, link, qrDataUrl, projectName:access.project.name || 'PAL Project', workDate, formTitles:forms.map(form => form.title), expiresAt:expiresAt.toISOString() };
+  return { ...result, link, qrDataUrl };
 });
 
 function cleanTime(value) {
@@ -1241,122 +1190,9 @@ function hoursBetween(timeIn, timeOut) {
   return { regular, overtime:Math.max(0, Math.round((total - regular) * 100) / 100), total };
 }
 
-exports.submitDailyAccess = onCall({ region:'us-central1', cors:true, timeoutSeconds:60, memory:'256MiB' }, async request => {
-  const submission = normalizeDailyAccessSubmission(request.data);
-  if (!submission) throw new HttpsError('invalid-argument', 'Complete every employee check-in field.');
-  const { token, employeeName, timeIn, unionLocal, last4Ssn, signature, confirmedFormKeys } = submission;
-  const sessionRef = db.collection('dailyAccessSessions').doc(token);
-  const confirmation = dailyAccessReceiptId(token,submission.requestSecret);
-  const submissionRef = sessionRef.collection('submissions').doc(confirmation);
-
-  await db.runTransaction(async transaction => {
-    const gate = await evaluateDailyAccessTransaction({
-      transaction, sessionRef, submissionRef, submission, nowMs: Date.now()
-    });
-    if (gate.outcome === 'missing') throw new HttpsError('not-found', 'This crew access link is not available.');
-    if (gate.outcome === 'closed') throw new HttpsError('failed-precondition', 'This crew access link has been closed.');
-    if (gate.outcome === 'expired') throw new HttpsError('deadline-exceeded', 'This crew access link has expired.');
-    if (gate.outcome === 'confirmations') throw new HttpsError('failed-precondition', 'Review and confirm every document before submitting.');
-    if (gate.outcome === 'replay') return;
-    if (gate.outcome === 'conflict') {
-      throw new HttpsError('already-exists', 'This check-in request cannot be reused with different information. Ask your foreman for help.');
-    }
-    if (gate.outcome === 'invalid') {
-      throw new HttpsError('failed-precondition', 'This crew access link cannot accept submissions.');
-    }
-    if (gate.outcome === 'full') {
-      throw new HttpsError('resource-exhausted', 'This crew access link reached its submission limit. Ask your foreman for help.');
-    }
-    if (gate.outcome !== 'create') throw new HttpsError('failed-precondition', 'This crew access link cannot accept submissions.');
-    const session = gate.session;
-
-    const formDocs = [];
-    for (const form of session.forms || []) {
-      const ref = db.collection('projects').doc(session.projectId).collection('fieldForms').doc(form.formId);
-      const snap = await transaction.get(ref);
-      if (!snap.exists) throw new HttpsError('failed-precondition', `${form.title || 'A project form'} is no longer available.`);
-      formDocs.push({ form, ref, data:snap.data() || {} });
-    }
-    const nowText = new Date().toISOString();
-    for (const item of formDocs) {
-      const documentData = { ...(item.data.documentData || {}) };
-      if (item.form.key === 'safety') {
-        const rows = Array.isArray(documentData.signIns) ? documentData.signIns.slice() : [];
-        rows.push({ row:rows.length + 1, printName:employeeName, signature, signedAt:nowText, source:'daily-access', dailyAccessSubmissionId:confirmation });
-        documentData.signIns = rows;
-      }
-      if (item.form.key === 'toolbox') {
-        const rows = Array.isArray(documentData.rows) ? documentData.rows.slice() : [];
-        rows.push({ row:rows.length + 1, printName:employeeName, signature, signedAt:nowText, source:'daily-access', dailyAccessSubmissionId:confirmation });
-        documentData.rows = rows;
-        documentData.personnelPresent = String(rows.filter(row => row.printName || row.signature).length);
-      }
-      if (item.form.key === 'payroll') {
-        const rows = Array.isArray(documentData.rows) ? documentData.rows.slice() : [];
-        rows.push({ row:rows.length + 1, workerName:employeeName, luNumber:unionLocal, ssnLast4:last4Ssn, role:'', timeIn, timeOut:'', regularHours:'', overtimeHours:'', totalHours:'', signature, source:'daily-access', dailyAccessSubmissionId:confirmation });
-        documentData.rows = rows;
-      }
-      transaction.update(item.ref, { documentData, updatedAt:admin.firestore.FieldValue.serverTimestamp(), updatedBy:'daily-access', updatedByName:employeeName });
-    }
-    transaction.create(submissionRef, {
-      confirmation, employeeName, timeIn, timeOut:'', unionLocal, last4Ssn, signature, confirmedFormKeys,
-      projectId:session.projectId, projectName:session.projectName || '', workDate:session.workDate || '',
-      submittedAt:admin.firestore.FieldValue.serverTimestamp(), submittedAtText:nowText, status:'Checked In', totalHours:'', regularHours:'', overtimeHours:''
-    });
-    transaction.update(sessionRef, { submissionCount:admin.firestore.FieldValue.increment(1), updatedAt:admin.firestore.FieldValue.serverTimestamp() });
-  });
-  return { confirmation, status:'saved' };
-});
-
-exports.updateDailyAccessSubmission = onCall({ region:'us-central1', cors:true, timeoutSeconds:60, memory:'256MiB' }, async request => {
-  const token = cleanText(request.data?.token, 120);
-  const submissionId = cleanText(request.data?.submissionId, 120);
-  const timeIn = cleanTime(request.data?.timeIn);
-  const timeOut = cleanTime(request.data?.timeOut);
-  if (!token || !submissionId || !timeIn || !timeOut) throw new HttpsError('invalid-argument', 'Enter valid time in and time out values.');
-  const sessionRef = db.collection('dailyAccessSessions').doc(token);
-  const sessionSnap = await sessionRef.get();
-  if (!sessionSnap.exists) throw new HttpsError('not-found', 'Daily access session not found.');
-  const session = sessionSnap.data() || {};
-  await assertDailyAccessProject(request.auth, session.projectId);
-  const submissionRef = sessionRef.collection('submissions').doc(submissionId);
-  const hours = hoursBetween(timeIn, timeOut);
-  const payroll = (session.forms || []).find(form => form.key === 'payroll');
-  await db.runTransaction(async transaction => {
-    const submissionSnap = await transaction.get(submissionRef);
-    if (!submissionSnap.exists) throw new HttpsError('not-found', 'Employee check-in not found.');
-    let payrollRef = null;
-    let payrollSnap = null;
-    if (payroll?.formId) {
-      payrollRef = db.collection('projects').doc(session.projectId).collection('fieldForms').doc(payroll.formId);
-      payrollSnap = await transaction.get(payrollRef);
-    }
-    transaction.update(submissionRef, { timeIn, timeOut, regularHours:hours.regular.toFixed(2), overtimeHours:hours.overtime.toFixed(2), totalHours:hours.total.toFixed(2), status:'Checked Out', updatedAt:admin.firestore.FieldValue.serverTimestamp() });
-    if (payrollRef && payrollSnap?.exists) {
-      const form = payrollSnap.data() || {};
-      const documentData = { ...(form.documentData || {}) };
-      const rows = Array.isArray(documentData.rows) ? documentData.rows.slice() : [];
-      const index = rows.findIndex(row => row.dailyAccessSubmissionId === submissionId);
-      if (index >= 0) rows[index] = { ...rows[index], timeIn, timeOut, regularHours:hours.regular.toFixed(2), overtimeHours:hours.overtime.toFixed(2), totalHours:hours.total.toFixed(2) };
-      documentData.rows = rows.map((row,index) => ({ ...row, row:index + 1 }));
-      documentData.totals = rows.reduce((totals,row) => ({ regularHours:totals.regularHours + Number(row.regularHours || 0), overtimeHours:totals.overtimeHours + Number(row.overtimeHours || 0), totalHours:totals.totalHours + Number(row.totalHours || 0) }), { regularHours:0, overtimeHours:0, totalHours:0 });
-      transaction.update(payrollRef, { documentData, updatedAt:admin.firestore.FieldValue.serverTimestamp(), updatedBy:request.auth.uid, updatedByName:request.auth.token?.name || request.auth.token?.email || '' });
-    }
-  });
-  return { status:'updated', ...hours };
-});
-
-exports.closeDailyAccessSession = onCall({ region:'us-central1', cors:true, timeoutSeconds:30, memory:'256MiB' }, async request => {
-  const token = cleanText(request.data?.token, 120);
-  if (!token) throw new HttpsError('invalid-argument', 'Daily access token is required.');
-  const ref = db.collection('dailyAccessSessions').doc(token);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'Daily access session not found.');
-  const session = snap.data() || {};
-  await assertDailyAccessProject(request.auth, session.projectId);
-  await ref.update({ status:'Closed', closedAt:admin.firestore.FieldValue.serverTimestamp(), closedBy:request.auth.uid, updatedAt:admin.firestore.FieldValue.serverTimestamp() });
-  return { status:'Closed' };
-});
+exports.submitDailyAccess = onCall({ region:'us-central1', cors:true, timeoutSeconds:60, memory:'256MiB' }, request => projectCrewCall(request, 'submit'));
+exports.updateDailyAccessSubmission = onCall({ region:'us-central1', cors:true, timeoutSeconds:60, memory:'256MiB' }, request => projectCrewCall(request, 'correctTime'));
+exports.closeDailyAccessSession = onCall({ region:'us-central1', cors:true, timeoutSeconds:30, memory:'256MiB' }, request => projectCrewCall(request, 'close'));
 
 const PUBLIC_INTAKE_UPLOAD_FOLDERS = new Set(['certUploads', 'payrollIdUploads']);
 const PUBLIC_INTAKE_UPLOAD_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/i;

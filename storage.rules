@@ -70,17 +70,41 @@ service firebase.storage {
       return firestore.get(/databases/(default)/documents/projects/$(projectId)).data;
     }
 
-    function isProjectMember(projectId) {
-      return activeProfile() && (
-        isOffice() ||
-        projectData(projectId).createdBy == request.auth.uid ||
-        (projectData(projectId).memberUids is list && request.auth.uid in projectData(projectId).memberUids) ||
-        (projectData(projectId).memberEmails is list && userEmail() in projectData(projectId).memberEmails) ||
-        (projectData(projectId).foremanUids is list && request.auth.uid in projectData(projectId).foremanUids) ||
-        (projectData(projectId).foremanEmails is list && userEmail() in projectData(projectId).foremanEmails)
-      );
+    // Project files, edits and public links need the same complete grant.
+    function activeProjectAccount(account, uid) {
+      return account.uid == uid && account.disabled == false
+        && account.role in ['employee', 'foreman', 'supervisor', 'office', 'admin']
+        && account.accessLevel == account.role
+        && (!('status' in account) || account.status == 'active')
+        && (!('accountState' in account) || account.accountState == 'active');
     }
 
+    function hasProjectGrant(project, uid, permission) {
+      // Incomplete older assignments must return false before a missing field is read.
+      return project is map
+        && 'accessPolicyVersion' in project && project.accessPolicyVersion == 'admin-approved-v1'
+        && 'status' in project && project.status == 'active'
+        && (!('archived' in project) || project.archived != true)
+        && (!('deleted' in project) || project.deleted != true)
+        && 'accessVersion' in project && project.accessVersion is int && project.accessVersion > 0
+        && project.accessVersion <= 9007199254740991
+        && 'approvedMemberUids' in project && project.approvedMemberUids is list && uid in project.approvedMemberUids
+        && 'approvedAccess' in project && project.approvedAccess is map
+        && uid in project.approvedAccess && project.approvedAccess[uid] is map
+        && 'approvedBy' in project.approvedAccess[uid] && project.approvedAccess[uid].approvedBy is string
+        && project.approvedAccess[uid].approvedBy.size() > 0
+        && 'permissions' in project.approvedAccess[uid] && project.approvedAccess[uid].permissions is list
+        && permission in project.approvedAccess[uid].permissions;
+    }
+
+    function projectPermission(projectId, permission) {
+      return signedIn() && request.auth.token.email_verified == true
+        && activeProjectAccount(profile(), request.auth.uid)
+        && hasProjectGrant(projectData(projectId), request.auth.uid, permission);
+    }
+    function isProjectMember(projectId) {
+      return projectPermission(projectId, 'formsRead');
+    }
     function isSafeUpload(maxBytes) {
       return request.resource != null
         && request.resource.size < maxBytes
@@ -88,8 +112,13 @@ service firebase.storage {
     }
 
     match /projects/{projectId}/{folder}/{fileName} {
-      allow read: if isProjectMember(projectId);
-      allow write: if isProjectMember(projectId) && folder in [
+      // A project grant covers only the ordinary file areas used by the app.
+      // Unknown/private folders must not inherit the generic project read rule.
+      allow read: if isProjectMember(projectId) && folder in [
+        'docs', 'photos', 'dailyReports', 'jhaUploads'
+      ];
+      // Require an absent stored object even when the upload is classified as create.
+      allow create: if resource == null && projectPermission(projectId, 'formsWrite') && folder in [
         'docs',
         'photos',
         'dailyReports',
@@ -100,7 +129,7 @@ service firebase.storage {
 
     match /projects/{projectId}/dailyReports/{reportId}/{fileName} {
       allow read: if isProjectMember(projectId);
-      allow write: if isProjectMember(projectId) && isSafeUpload(25 * 1024 * 1024);
+      allow create: if resource == null && projectPermission(projectId, 'reportsWrite') && isSafeUpload(25 * 1024 * 1024);
       allow delete: if false;
     }
 

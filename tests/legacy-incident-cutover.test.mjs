@@ -7,6 +7,7 @@ import {buildEmployeeSafetyRecords} from '../assets/js/records/safety-records.js
 import {projectHistoryItemMatches} from '../assets/js/projects/project-history.js';
 import {esc} from '../assets/js/utils/format.js';
 import {isLinkedInspection} from '../assets/js/linked-field-inspection-submission-page.js';
+import {isSensitiveOrdinaryRecord} from '../assets/js/security/sensitive-ordinary-boundary.js';
 import {fieldWorkflowWriteAllowed,FIELD_WORKFLOW_HOLD_MESSAGE,dailySafetyRequiresRevision,DAILY_SAFETY_REVISION_REQUIRED} from '../assets/js/field-workflow-delivery-policy.js';
 const workflowPorts={fieldWorkflowWriteAllowed,FIELD_WORKFLOW_HOLD_MESSAGE,dailySafetyRequiresRevision,DAILY_SAFETY_REVISION_REQUIRED,PAL_FIELD_WORKFLOW_DELIVERY_MODE:'pre-cutover'};
 const page=fs.readFileSync(new URL('../projects.html',import.meta.url),'utf8');
@@ -71,7 +72,8 @@ function writerFixture(){
   let stored=[];const calls={writes:[],toasts:[]};
   const c={...workflowPorts,canUseLegacyFieldForm,LEGACY_INCIDENT_UNAVAILABLE,navigator:{onLine:true},currentUser:{uid:'A'},auth:{currentUser:{uid:'A'}},offlineSyncInProgress:false,
     localStorage:{getItem:()=>JSON.stringify(stored),setItem:(_k,v)=>{stored=JSON.parse(v);}},
-    collection:(_, ...p)=>p,db:{},serverTimestamp:()=> 'time',addDoc:async(path,value)=>{calls.writes.push({path,value});return{id:'new'};},
+    collection:(_, ...p)=>p,db:{},serverTimestamp:()=> 'time',
+    protectedRecords:{save:async(id,kind,value)=>{calls.writes.push({path:['projects',id,kind],value});return{id:'new'};}},
     updateConnectionStatus:()=>{},toast:v=>calls.toasts.push(v),console:{warn:()=>{}}};
   vm.createContext(c);vm.runInContext(section(page,"  const OFFLINE_CLOUD_QUEUE_KEY =", "  window.addEventListener('online'"),c);
   return{c,calls,set:v=>{stored=v;},queue:()=>stored};
@@ -229,7 +231,7 @@ test('actual direct cached detail/edit and safety original/export paths recheck 
     vm.createContext(c);vm.runInContext(source,c);assert.equal(c.findProjectFieldForm(row.id||'selected'),undefined);
     c.currentProjectFieldForms=[];assert.equal(c.findProjectFieldForm(row.id||'selected'),undefined);
   }
-  const checks=[['  function editFieldFormDailySafety(',"    if (form.formKey !=="],
+  const checks=[['  async function editFieldFormDailySafety(',"    if (form.formKey !=="],
     ['  function openSafetyRecordResultDetail(',"    const modal ="],
     ['  async function openOriginalSafetyRecord(',"    closeModal("],
     ['  function createEmployeeSafetyRecordPackage(',"    if (!filteredEmployeeSafetyRecords.length ||"]];
@@ -252,18 +254,18 @@ function dailySafetyEditor(rows){
   for(const [start,end] of [['  function safetySignRowHTML(', '  function addSafetySignRow('],
     ['  function getManualSafetyLanguages(', '  function getAiSafetySignIns('],
     ['  function getManualSafetySheetData(', '  async function saveManualDailySafetySheet('],
-    ['  function editFieldFormDailySafety(', '  function loadProjectForemen(']])vm.runInContext(section(page,start,end),c,{timeout:200});
+    ['  async function editFieldFormDailySafety(', '  function loadProjectForemen(']])vm.runInContext(section(page,start,end),c,{timeout:200});
   return {c,controls,messages,actions};
 }
 
-test('both unsigned daily-safety edit variants preserve identity fields languages and escaped names without mutating originals',()=>{
+test('both unsigned daily-safety edit variants preserve identity fields languages and escaped names without mutating originals',async()=>{
   for(const formKey of ['daily-safety-meeting','ai-daily-safety']){
     const data={project_name:'Sheet Project',date:'2026-10-28',trade:'Fireproofing',foreman:'Synthetic Foreman',items_discussed:'Incident Reporting',tasks_locations:'Floor2',
       hazard1:'Lift',control1:'Inspect',hazard2:'Edge',control2:'Barrier',inspection_hazards:'Report issues',meeting_time:'07:30',speaker_print_name:'Speaker',
       supervisor_printed_name:'Supervisor',supervisor_date:'2026-10-28',supervisor_signature:'',languages:['English','Polish'],
       signIns:[{printName:'<script>private</script>',signature:''},{printName:'A" & B',signature:''}]};
     const rows=[{id:'exact-sheet',projectId:'sheet-project',formKey,documentData:data}],before=JSON.stringify(rows),m=dailySafetyEditor(rows);
-    m.c.editFieldFormDailySafety('exact-sheet');assert.equal(m.c.editingFieldFormId,'exact-sheet');assert.equal(m.c.editingFieldFormProjectId,'sheet-project');
+    await m.c.editFieldFormDailySafety('exact-sheet');assert.equal(m.c.editingFieldFormId,'exact-sheet');assert.equal(m.c.editingFieldFormProjectId,'sheet-project');
     const result=JSON.parse(JSON.stringify(m.c.getManualSafetySheetData())),{signIns,...expected}=data;assert.deepEqual(result,expected);
     assert.equal(m.controls.get('manual-safety-project-select').value,'sheet-project');assert.equal(m.controls.get('save-manual-safety-btn').textContent,'Update Project Sheet');
     const markup=m.controls.get('manual-safety-sign-rows').innerHTML;assert.equal((markup.match(/<tr>/g)||[]).length,3);
@@ -273,10 +275,10 @@ test('both unsigned daily-safety edit variants preserve identity fields language
   }
 });
 
-test('actual safety editor replaces prior fields languages and sign-ins and uses documented empty-field fallbacks',()=>{
-  const m=dailySafetyEditor([{id:'first',projectId:'first-project',formKey:'daily-safety-meeting',documentData:{date:'2026-10-27',items_discussed:'Old topic',languages:['English','Russian'],signIns:[{printName:'OLD_SIGNER',signature:'OLD_SIGNATURE'}]}},
+test('actual safety editor replaces prior fields languages and sign-ins and uses documented empty-field fallbacks',async()=>{
+  const m=dailySafetyEditor([{id:'first',projectId:'first-project',formKey:'daily-safety-meeting',documentData:{date:'2026-10-27',items_discussed:'Old topic',languages:['English','Russian'],signIns:[{printName:'OLD_SIGNER',signature:''}]}},
     {id:'second',formKey:'ai-daily-safety',projectName:'Row Project',submittedByName:'Row Foreman',documentData:{languages:['Spanish']}}]);
-  m.c.editFieldFormDailySafety('first');m.c.editFieldFormDailySafety('second');
+  await m.c.editFieldFormDailySafety('first');await m.c.editFieldFormDailySafety('second');
   assert.equal(m.c.editingFieldFormId,'second');assert.equal(m.c.editingFieldFormProjectId,'current-project');
   const data=JSON.parse(JSON.stringify(m.c.getManualSafetySheetData()));
   assert.deepEqual(data.languages,['Spanish']);assert.equal(data.project_name,'Row Project');assert.equal(data.foreman,'Row Foreman');assert.equal(data.trade,'Fireproofing / SOFP');
@@ -285,10 +287,10 @@ test('actual safety editor replaces prior fields languages and sign-ins and uses
   assert.equal((m.controls.get('manual-safety-sign-rows').innerHTML.match(/<tr>/g)||[]).length,3);
 });
 
-test('actual safety editor denies missing incident aliases reserved IDs and partial server markers before any edit state or DOM action',()=>{
+test('actual safety editor denies missing incident aliases reserved IDs and partial server markers before any edit state or DOM action',async()=>{
   for(const row of [null,...blocked.map(r=>({...r,id:r.id||'target'})),{id:'target',formKey:'harness-checklist',documentData:{notes:'ordinary'}}]){
     const m=dailySafetyEditor(row?[row]:[]),before=JSON.stringify([...m.controls]);
-    m.c.editFieldFormDailySafety(row?.id||'missing');
+    await m.c.editFieldFormDailySafety(row?.id||'missing');
     assert.equal(m.c.editingFieldFormId,'OLD_ID');assert.equal(m.c.editingFieldFormProjectId,'OLD_PROJECT');
     assert.equal(JSON.stringify([...m.controls]),before);assert.deepEqual(m.actions,[]);assert.equal(m.messages.length,1);
     assert.match(m.messages[0],/not found|not editable/);
@@ -302,14 +304,15 @@ function submissionFixture(route='',data={notes:'ordinary'}){
   const active={id:'harness-checklist',style:{setProperty(){},removeProperty(){}},querySelector:()=>({textContent:'Harness Inspection'})};
   const c={...workflowPorts,canUseLegacyFieldForm,LEGACY_INCIDENT_UNAVAILABLE,URLSearchParams,palCurrentUser:{uid:'A'},palDocumentSubmissionInFlight:false,
       PAL_LINKED_INSPECTION_SUBMISSION_MODE:'disabled',isLinkedInspection,palLinkedInspectionSubmission:null,
-      window:{location:{search:route},readPalReuseActor:()=> 'A',toastPalMessage:v=>messages.push(v),setTimeout:()=>{},capturePalReuseSubmission:()=>()=>true},
+      // Build the wrapper in the same realm as the classifier and supplied form data.
+      window:{palSensitiveOrdinaryRecord:row=>isSensitiveOrdinaryRecord({...row}),location:{search:route},readPalReuseActor:()=> 'A',toastPalMessage:v=>messages.push(v),setTimeout:()=>{},capturePalReuseSubmission:()=>()=>true},
       localStorage:{setItem:()=>{calls.drafts++;if(storageFailure)throw Error('PRIVATE_STORAGE');},removeItem:()=>{}},
       document:{activeElement:button,querySelectorAll:()=>[],getElementById:id=>id==='harness-checklist'?active:({checked:review})},
       getActiveDocumentForm:()=>({active,form:{dataset:{saveKey:'harness-checklist'}},data}),
       findProjectForDocument:async()=>{calls.lookups++;return{id:'p',name:'Project'};},getDocumentProjectHints:()=>({projectName:'Project'}),
       submitEmployeeFieldFormCallable:async payload=>{calls.employee++;payloads.push(payload);await dispatch();if(transportFailure)throw Error('PRIVATE_TRANSPORT');return{data:{projectName:'Project'}};},
       db:{},collection:(_, ...v)=>v,serverTimestamp:()=> 'time',setStoredCurrentProject:()=>{},sessionStorage:{removeItem:()=>{}},
-      addDoc:async(_path,payload)=>{calls.writes++;payloads.push(payload);await dispatch();if(transportFailure)throw Error('PRIVATE_TRANSPORT');return{id:'new-'+calls.writes};},console:{error:(...v)=>logs.push(v)}};
+      protectedRecords:{save:async(id,kind,payload)=>{assert.equal(id,'p');assert.equal(kind,'fieldForms');calls.writes++;payloads.push(payload);await dispatch();if(transportFailure)throw Error('PRIVATE_TRANSPORT');return{id:'new-'+calls.writes};}},console:{error:(...v)=>logs.push(v)}};
   vm.createContext(c);
   vm.runInContext(section(home,'    function readEmployeeFormReuseActor(', '    function employeeFormReuseFresh('),c);
   vm.runInContext(section(home,'    function isPalSensitiveLocalSaveKey(', '    function fillForm('),c);
@@ -394,16 +397,18 @@ test('actual submission blocks concurrent reentry and unchecked Copy Review befo
   assert.deepEqual(data,{notes:'copied ordinary',sourceRecord:'old-record'});assert.equal(Object.hasOwn(f.payloads[0],'submissionId'),false);
 });
 
-test('actual collection-group and fallback loaders retain only ordinary rows with authoritative source IDs',async()=>{
-  const source=section(page,'  async function loadSafetyRecordFieldForms()', '  async function loadSafetyRecordCenter(');
-  for(const fallback of [false,true]){
-    const rows=[ordinary,...blocked].map((data,i)=>({id:data.id||'path-'+i,data:()=>({...data,id:'content-id',projectId:'content-project'}),ref:{parent:{parent:{id:'path-project'}}}}));
-    const c={canUseLegacyFieldForm,allSafetyRecordFieldForms:[],allProjects:[{id:'path-project'}],db:{},
-      collectionGroup:()=> 'group',collection:()=> 'project',safetyRecordDateValue:v=>v,
-      getDocs:async kind=>{if(fallback&&kind==='group')throw Error('fixed fixture failure');return{docs:rows,forEach:fn=>rows.forEach(fn)};},console:{warn:()=>{}}};
-    vm.createContext(c);vm.runInContext(source,c);await c.loadSafetyRecordFieldForms();
-    assert.equal(c.allSafetyRecordFieldForms.length,1);assert.equal(c.allSafetyRecordFieldForms[0].id,'path-0');
-    assert.equal(c.allSafetyRecordFieldForms[0].projectId,'path-project');
+test('safety center keeps only permitted ordinary rows from the protected client and drops retired replies',async()=>{
+  const source=section(page,'  async function loadSafetyRecordFieldForms(current)', '  async function loadSafetyRecordCenter(');
+  for(const retire of [false,true]){
+    const rows=[ordinary,...blocked].map((data,i)=>({...data,id:data.id||'path-'+i,projectId:'path-project'}));
+    const calls=[];let current=true;
+    const c={canUseLegacyFieldForm,currentUser:{uid:'A'},allSafetyRecordFieldForms:[],allProjects:[
+      {id:'denied'},{id:'path-project',approvedAccess:{A:{permissions:['formsRead']}}}],
+      protectedRecords:{list:async(id,kind)=>{calls.push([id,kind]);current=!retire;return rows;}}};
+    vm.createContext(c);vm.runInContext(source,c);await c.loadSafetyRecordFieldForms(()=>current);
+    assert.deepEqual(calls,[['path-project','fieldForms']]);
+    assert.equal(c.allSafetyRecordFieldForms.length,retire?0:1);
+    if(!retire){assert.equal(c.allSafetyRecordFieldForms[0].id,'path-0');assert.equal(c.allSafetyRecordFieldForms[0].projectId,'path-project');}
   }
 });
 
@@ -424,7 +429,7 @@ function ordinaryProjectBrowser(){
     setupProjectHistoryFilter:()=>{},syncFieldFormsBrowserDefaultFilter:()=>{},renderFieldFormsRecordBrowser:()=>{},updateProjectSafetyQuickCounts:()=>{},
     formatDate:v=>v,openFieldFormDetail:id=>opened.push(id),syncSignedSafetyRequestsForForms:async()=>{},
     collection:(_db,...parts)=>parts,orderBy:(...parts)=>parts,query:(...parts)=>parts,
-    getDocs:async q=>{queries.push(q);if(wait)await wait;return {forEach:fn=>entries.forEach(r=>fn({id:r.pathId,data:()=>structuredClone(r.data)}))};},
+    protectedRecords:{list:async(id,kind)=>{queries.push([id,kind]);if(wait)await wait;return entries.map(r=>({...structuredClone(r.data),id:r.pathId,projectId:id}));}},
     console:{warn:(...v)=>logs.push(v)}};
   vm.createContext(c);
   for(const [start,end] of [['  function projectHistoryMatches(', '  async function downloadProjectFile('],
@@ -434,7 +439,7 @@ function ordinaryProjectBrowser(){
 
 test('actual ordinary project loader composes exclusion summary counts and keyboard list opening without hiding Incident Reporting safety topics',async()=>{
   const m=ordinaryProjectBrowser(),before=JSON.stringify(m.entries);await m.c.loadProjectFieldForms('project-A');
-  assert.equal(m.queries.length,1);assert.deepEqual(m.queries[0][0],['projects','project-A','fieldForms']);
+  assert.deepEqual(m.queries,[['project-A','fieldForms']]);
   assert.equal(m.c.currentProjectFieldForms.length,8);assert.equal(m.ids.get('fieldForms-filter-count').textContent,'8 of 8');
   assert.equal(m.ids.get('summary-safety-forms').textContent,3);assert.equal(m.ids.get('summary-payroll-forms').textContent,2);assert.equal(m.ids.get('summary-jha-forms').textContent,2);
   const list=m.ids.get('field-forms-list');assert.equal(list.children.length,8);assert.ok(list.children[0].innerHTML.includes('Incident Reporting'));
@@ -492,23 +497,20 @@ test('actual cached and fallback Save to Files routes ordinary safety JHA and pa
   }
 });
 
-test('manual edit sends only configured non-office fields and preserves record metadata',async()=>{
+test('manual edit uses the protected client with document data only and no direct write permission',async()=>{
   const f=queuedSaveScreenFixture(true),attempts=[];
   f.c.employeeCenterAuthGeneration=0;
   f.c.editingFieldFormId='sheet-1';f.c.editingFieldFormProjectId='p';f.c.console.error=()=>{};
   f.c.doc=(_db,...parts)=>parts;
   const rules=fs.readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
   const fieldRules=rules.slice(rules.indexOf('match /fieldForms/{formId}'));
-  const match=/affectedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/.exec(fieldRules);assert.ok(match);
-  const allowed=[...match[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
-  assert.deepEqual(allowed,['documentData','updatedAt','updatedBy','updatedByName']);
-  f.c.updateDoc=async(path,patch)=>{
-    attempts.push({path,patch});
-    // Source-derived payload projection, NOT a Firestore rule-engine pass.
-    assert.deepEqual(Object.keys(patch).sort(),[...allowed].sort());
+  assert.match(fieldRules,/^match \/fieldForms\/\{formId\} \{\s*allow read, write: if false;/);
+  f.c.protectedRecords.save=async(id,kind,patch,recordId)=>{
+    attempts.push({path:['projects',id,kind,recordId],patch});
+    assert.deepEqual(Object.keys(patch),['documentData']);
   };
   await f.run('manual');assert.equal(attempts.length,1);assert.deepEqual(attempts[0].path,['projects','p','fieldForms','sheet-1']);
-  assert.equal(attempts[0].patch.updatedBy,'A');assert.equal(Object.hasOwn(attempts[0].patch,'localUpdatedAt'),false);
+  assert.equal(attempts[0].patch.documentData.items_discussed,f.inputs.items_discussed);assert.equal(Object.hasOwn(attempts[0].patch,'localUpdatedAt'),false);
   assert.equal(Object.hasOwn(attempts[0].patch,'submittedBy'),false);assert.equal(Object.hasOwn(attempts[0].patch,'formKey'),false);
   assert.equal(f.calls.writes.length,0);assert.equal(f.counters.loads,1);assert.equal(f.calls.toasts.at(-1),'Daily safety sheet updated in project.');
 });
@@ -517,7 +519,7 @@ test('manual edit refuses changed project and suppresses late success after acco
   for(const transition of ['wrong-project','account','editor']){
     const f=queuedSaveScreenFixture(true),gate=Promise.withResolvers();let attempts=0;
     f.c.employeeCenterAuthGeneration=0;f.c.editingFieldFormId='sheet-1';f.c.editingFieldFormProjectId=transition==='wrong-project'?'different-project':'p';
-    f.c.doc=(_db,...p)=>p;f.c.updateDoc=async()=>{attempts++;await gate.promise;};
+    f.c.protectedRecords.save=async()=>{attempts++;await gate.promise;};
     const pending=f.run('manual');
     if(transition==='account'){f.c.currentUser=f.c.auth.currentUser={uid:'B'};f.c.employeeCenterAuthGeneration++;}
     if(transition==='editor')f.c.editingFieldFormId='sheet-2';
@@ -535,7 +537,7 @@ function photoReportSaveFixture(){
     document:{getElementById:get},requireCloudConnection:()=>true,db:{},storage:{},ref:(_s,p)=>p,
     uploadBytes:async(p)=>{uploads.push(p);if(first){first=false;await gate.promise;}},getDownloadURL:async p=>'synthetic:'+p,
     collection:(_db,...p)=>p,doc:(_db,...p)=>p,serverTimestamp:()=> 'synthetic-time',arrayUnion:(...v)=>v,
-    addDoc:async(path,value)=>{reports.push({path,value});return{id:'report'};},updateDoc:async(path,value)=>updates.push({path,value}),
+    protectedRecords:{save:async(id,kind,value)=>{reports.push({path:['projects',id,kind],value});return{id:'report'};}},updateDoc:async(path,value)=>updates.push({path,value}),
     logAuditEvent:async(name,value)=>audits.push({name,value}),closeModal(){},loadProjectReports:async()=>{},loadProjectPhotos(){},toast:v=>messages.push(v),console:{error(){}}};
   vm.createContext(c);vm.runInContext(section(page,'  async function saveDailyReportV2(', '  function refreshAiSafetyProjectOptions('),c);
   return {c,gate,uploads,reports,updates,audits,get,messages};
@@ -573,13 +575,14 @@ test('hold during photo upload stops later writes without deleting the uploaded 
   assert.equal(f.get('save-daily-report-btn').disabled,false);
 });
 
-test('signed and malformed daily sheets cannot enter legacy overwrite editor and remain intact',()=>{
+test('signed and malformed daily sheets cannot enter legacy overwrite editor and remain intact',async()=>{
   for(const data of [{supervisor_signature:'Signed'},{signIns:[{signature:'Signed'}]},{signIns:{}},null]){
     assert.equal(dailySafetyRequiresRevision(data),true);
     const rows=[{id:'signed',projectId:'p',formKey:'daily-safety-meeting',documentData:data}],before=JSON.stringify(rows),f=dailySafetyEditor(rows);
-    f.c.editFieldFormDailySafety('signed');
+    const prompts=[];f.c.prompt=text=>{prompts.push(text);return null;};
+    await f.c.editFieldFormDailySafety('signed');
     assert.equal(f.c.editingFieldFormId,'OLD_ID');assert.deepEqual(f.actions,[]);assert.equal(JSON.stringify(rows),before);
-    assert.equal(f.messages.at(-1),DAILY_SAFETY_REVISION_REQUIRED);
+    assert.equal(prompts.length,1);assert.match(prompts[0],/separate unsigned correction/);
   }
 });
 
@@ -605,7 +608,7 @@ test('direct report and manual JHA entry points gate before provider effects; se
 
 test('late report acknowledgement cannot update replacement project photos or audit and transport errors stay fixed',async()=>{
   const m=photoReportSaveFixture(),ack=Promise.withResolvers(),entered=Promise.withResolvers();
-  m.c.addDoc=async(path,value)=>{m.reports.push({path,value});entered.resolve();await ack.promise;return{id:'synthetic-committed'};};
+  m.c.protectedRecords.save=async(id,kind,value)=>{m.reports.push({path:['projects',id,kind],value});entered.resolve();await ack.promise;return{id:'synthetic-committed'};};
   const pending=m.c.saveDailyReportV2();m.gate.resolve();await entered.promise;
   m.c.currentProject={id:'project-B',name:'B'};ack.resolve();await pending;
   assert.equal(m.reports.length,1);assert.equal(m.updates.length,0);assert.equal(m.audits.length,0);assert.deepEqual(m.messages,[]);

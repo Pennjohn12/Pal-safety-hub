@@ -1,8 +1,8 @@
 import {createPrivilegedSmsMfaController} from './privileged-sms-mfa.js';
 import {createPrivilegedSmsMfaSdkAdapter} from './privileged-sms-mfa-sdk-adapter.js';
 
-// Inactive app composition. Only an actual password-sign-in MFA error can be
-// offered. Sending and verification each require a separate explicit action.
+// Only a current password sign-in with an actual MFA error can offer a challenge.
+// The sign-in handler starts one request. Verification still requires the code.
 // Auth's existing observer owns app entry; no fabricated UserCredential, local
 // fresh-MFA claim, enrollment, automatic resend, storage or SDK import here.
 export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
@@ -12,13 +12,16 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
     throw Error('Protected sign-in is unavailable.');
   }
   const messages = Object.freeze({
-    idle: '', offered: 'This account needs its existing second verification step. Choose Send code to continue.',
-    sending: 'Requesting a verification code. Do not send another request.',
-    code: 'Enter the verification code for your existing sign-in method.',
+    idle: '', offered: 'Preparing phone verification…',
+    sending: 'Requesting your code. Complete the security check below if prompted.',
+    code: 'We sent a six-digit code to your phone. Enter it below to sign in.',
+    incomplete: 'Enter all six digits from the text message.',
     verifying: 'Checking the code. Do not submit it again.',
     'awaiting-auth': 'Verification submitted. Wait for PAL to finish signing in.',
-    blocked: 'The sign-in outcome is unconfirmed. Do not submit again. Reload before a fresh sign-in.',
-    unavailable: 'Protected sign-in is unavailable. No additional sign-in was started.'
+    blocked: 'We could not confirm verification. No automatic retry was made. Close this window before starting a new sign-in.',
+    'send-uncertain': 'We could not confirm that a text was sent. Do not request another code. Contact your PAL administrator.',
+    unavailable: 'We could not start phone verification. Contact your PAL administrator.',
+    expired: 'This code is no longer valid. Cancel verification to return to sign-in.'
   });
   let phase = 'idle', flow = null, controller = null, adapter = null, busy = false, retired = false;
   const used = new WeakSet();
@@ -31,9 +34,15 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
     catch { return false; }
   };
   const emptyCode = () => {try { clearCode(); return true; } catch { return false; }};
-  const view = () => Object.freeze({phase, message: messages[phase],
+  const enteringCode = () => phase === 'code' || phase === 'incomplete';
+  function message() {
+    if (phase !== 'unavailable' && phase !== 'send-uncertain') return messages[phase];
+    const step = adapter?.getSignInStep() || 'PAL-01';
+    return messages[phase] + ' Reference ' + step + '.';
+  }
+  const view = () => Object.freeze({phase, message: message(),
     visible: phase !== 'idle', canSend: phase === 'offered' && !busy,
-    canVerify: phase === 'code' && !busy, codeRequired: phase === 'code'});
+    canVerify: enteringCode() && !busy, codeRequired: enteringCode()});
   function show(next) {phase = next; try { publish(view()); } catch { /* No authority comes from rendering. */ }}
   function recoveryBlocked() {
     try { return adapter !== null && adapter.getRecoveryState() !== 'ready'; } catch { return true; }
@@ -45,13 +54,13 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
     if (controller && controller.view().phase !== 'idle') {show('blocked'); return false;}
     return true;
   }
-  async function retire() {
+  async function retire(next = 'idle') {
     retired = true;
     if (flow) {flow.error = null; flow.context = null;} flow = null;
     const cleared = emptyCode();
     const clean = await cleanup();
-    if (clean && cleared) {retired = false; show('idle'); return true;}
-    show('blocked'); return false;
+    if (clean && cleared) {retired = false; show(next); return true;}
+    show(next === 'send-uncertain' ? next : 'blocked'); return false;
   }
   function prepare() {
     if (controller) return;
@@ -75,7 +84,7 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
   }
   return Object.freeze({
     view,
-    blocksPasswordLogin() {return busy || retired || ['offered', 'sending', 'code', 'verifying', 'awaiting-auth', 'blocked'].includes(phase);},
+    blocksPasswordLogin() {return busy || retired || phase !== 'idle';},
     offer(error) {
       if (busy || retired || phase !== 'idle' || !enabled()) return false;
       try {
@@ -94,27 +103,33 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
       const saved = flow;
       if (!current(saved) || auth.currentUser !== null) {await retire(); return view();}
       busy = true; show('sending');
+      let failure = 'idle';
       try {
         prepare();
         const error = saved.error; saved.error = null;
         await controller.beginChallenge({kind: 'sign-in', error});
         if (!current(saved) || auth.currentUser !== null) retired = true;
         else phase = 'code';
-      } catch {retired = true;}
+      } catch {
+        if (current(saved) && auth.currentUser === null) failure = recoveryBlocked() ? 'send-uncertain' : 'unavailable';
+        retired = true;
+      }
       finally {
         busy = false;
-        if (retired || !current(saved)) await retire(); else show(phase);
+        if (retired || !current(saved)) await retire(failure); else show(phase);
       }
       return view();
     },
     async verify(value) {
-      if (busy || phase !== 'code') {emptyCode(); return view();}
+      if (busy || !enteringCode()) {emptyCode(); return view();}
       const saved = flow;
       // The code is supplied for this action only. Erase the input before any
       // SDK effect and never put it in view state, errors, receipts or storage.
       const cleared = emptyCode();
       if (!cleared || !current(saved) || auth.currentUser !== null) {await retire(); return view();}
+      if (typeof value !== 'string' || !/^\d{6}$/.test(value)) {show('incomplete'); return view();}
       busy = true; show('verifying');
+      let failure = 'idle';
       try {
         await controller.confirmChallenge({smsCode: value});
         value = null;
@@ -122,10 +137,13 @@ export function createSensitiveDocumentMfaChallenge({app, auth, sdk,
         // This is not permission to enter the app, nor proof of fresh MFA.
         // The normal Auth observer handles the actual signed-in user.
         else phase = 'awaiting-auth';
-      } catch {retired = true;}
+      } catch {
+        if (current(saved) && auth.currentUser === null) failure = 'expired';
+        retired = true;
+      }
       finally {
         value = null; busy = false;
-        if (retired || !current(saved)) await retire(); else show(phase);
+        if (retired || !current(saved)) await retire(failure); else show(phase);
       }
       return view();
     },

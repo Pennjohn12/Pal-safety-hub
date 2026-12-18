@@ -5991,6 +5991,13 @@ function closeTalk() {
     window.palSensitiveOrdinaryRecord = isSensitiveOrdinaryRecord;
     import { PAL_FIELD_WORKFLOW_DELIVERY_MODE, FIELD_WORKFLOW_HOLD_MESSAGE, fieldWorkflowWriteAllowed } from "./assets/js/field-workflow-delivery-policy.js";
     import { createLinkedFieldInspectionSubmissionPage, isLinkedInspection, PAL_LINKED_INSPECTION_SUBMISSION_MODE } from "./assets/js/linked-field-inspection-submission-page.js";
+    import { createProjectRecordClient } from "./assets/js/security/project-record-client.js";
+    const protectedRecords = createProjectRecordClient({
+      invoke: async (name, data) => (await httpsCallable(getFunctions(app, 'us-central1'), name)(data)).data,
+      currentUid: () => palCurrentUser?.uid && auth.currentUser?.uid === palCurrentUser.uid ? palCurrentUser.uid : null,
+      currentSession: () => palFormAuthEpoch,
+      randomBytes: count => crypto.getRandomValues(new Uint8Array(count))
+    });
     let palProjects = [];
     let palCurrentUser = null;
     let palCurrentUserProfile = null;
@@ -6080,19 +6087,15 @@ function closeTalk() {
       if (!select || !status || !hint) return;
       clearDailyReportProjectChoice();
       if (!fresh()) return;
-      const office = isOfficeRole(), email = (palCurrentUser?.email || '').toLowerCase();
       try {
-        const q = query(collection(db, 'projects'), orderBy('createdAt', 'desc'));
+        const q = query(collection(db, 'projects'), where('accessPolicyVersion', '==', 'admin-approved-v1'),
+          where('status', '==', 'active'), where('approvedMemberUids', 'array-contains', uid));
         if (!fresh()) return;
         const snap = await getDocs(q);
         if (!fresh()) return;
         const all = [];
         snap.forEach(docSnap => all.push({ ...docSnap.data(), id: docSnap.id }));
-        const visible = all.filter(p => {
-          if (office) return true;
-          const foremen = Array.isArray(p.foremen) ? p.foremen : [];
-          return foremen.some(f => (f.email || '').toLowerCase() === email || (f.uid && f.uid === uid)) || p.createdBy === uid;
-        });
+        const visible = all.filter(p => isAssignedFormProject(p, uid));
         if (!fresh()) return;
         palProjects = visible;
       select.innerHTML = '<option value="">Select a project...</option>' + palProjects.map(function(p){
@@ -6135,14 +6138,17 @@ applyProjectSelectionFromStorage();
       if (!select) return;
       const params = new URLSearchParams(window.location.search);
       const fromQuery = params.get('projectId');
-      const stored = getStoredCurrentProject();
-      const preferredId = fromQuery || stored?.id || '';
-      if (preferredId && palProjects.some(p => p.id === preferredId)) select.value = preferredId;
+      const preferred = palProjects.find(p => p.id === fromQuery);
+      const fields = document.getElementById('daily-report')?.querySelector('form[data-save-key="daily-report"]')?.elements;
+      // Never overwrite a conflicting draft on refresh or select a prior device user's project.
+      select.value = preferred && fields && matchesDocumentProject(preferred, {
+        projectId: fromQuery, projectName: fields.job_name?.value, jobNumber: fields.job_number?.value
+      }) ? fromQuery : '';
       if (!palDailyReportInitialized) {
         bindDailyReportProjectSelection();
         palDailyReportInitialized = true;
       }
-      syncDailyReportProjectFields();
+      if (select.value) syncDailyReportProjectFields();
       if (palProjects.some(p => p.id === select.value)) backBtn?.classList.remove('hidden');
       if (params.get('page') === 'daily-report') {
         showPage('daily-report');
@@ -6180,21 +6186,32 @@ applyProjectSelectionFromStorage();
     }
     async function saveDailyReportToFirestore() {
       if (!fieldWorkflowWriteAllowed(PAL_FIELD_WORKFLOW_DELIVERY_MODE,'legacy')) return {saved:false,reason:'workflow-hold'};
-      if (!palCurrentUser) return { saved: false, reason: 'not-signed-in' };
+      if (!palCurrentUser || auth.currentUser?.uid !== palCurrentUser.uid || !auth.currentUser.emailVerified) {
+        return { saved: false, reason: 'not-signed-in' };
+      }
       const select = document.getElementById('daily-report-project-select');
-      const projectId = select?.value || getStoredCurrentProject()?.id;
-      if (!projectId) return { saved: false, reason: 'no-project' };
+      const projectId = select?.value;
+      const project = palProjects.find(p => p.id === projectId);
+      if (!project || !projectId) return { saved: false, reason: 'no-project' };
+      if (!isAssignedFormProject(project, palCurrentUser.uid)
+          || !project.approvedAccess[palCurrentUser.uid].permissions.includes('reportsWrite')) {
+        return { saved: false, reason: 'no-report-access' };
+      }
       const page = document.getElementById('daily-report');
       const form = page?.querySelector('form[data-save-key="daily-report"]');
       if (!form) return { saved: false, reason: 'no-form' };
       const data = window.formToJSON ? window.formToJSON(form) : Object.fromEntries(new FormData(form).entries());
-      const project = palProjects.find(p => p.id === projectId) || getStoredCurrentProject() || {};
+      if (!matchesDocumentProject(project, {projectId, projectName:data.job_name, jobNumber:data.job_number})) {
+        return { saved:false, reason:'project-conflict' };
+      }
       data.projectId = projectId;
       data.project_name = project.name || data.job_name || '';
       data.project_location = project.location || '';
       data.project_status = project.status || '';
-      await addDoc(collection(db, 'projects', projectId, 'reports'), {
+      await protectedRecords.save(projectId, 'reports', {
         ...data,
+        projectName: project.name || '',
+        jobNumber: project.jobNumber || '',
         submittedAt: serverTimestamp(),
         submittedByUid: palCurrentUser.uid,
         submittedByEmail: palCurrentUser.email || '',
@@ -6230,6 +6247,10 @@ applyProjectSelectionFromStorage();
             window.toastPalMessage?.(FIELD_WORKFLOW_HOLD_MESSAGE);
           } else if (result.reason === 'no-project') {
             if (typeof window.toastPalMessage === 'function') window.toastPalMessage('Saved on this device. Pick a project to send it to PAL Projects.');
+          } else if (result.reason === 'no-report-access') {
+            window.toastPalMessage?.('Report not submitted. Ask an administrator for report access on this project.');
+          } else if (result.reason === 'project-conflict') {
+            window.toastPalMessage?.('Report not submitted. Check the selected project, job name and job number.');
           } else if (result.reason === 'not-signed-in') {
             if (typeof window.toastPalMessage === 'function') window.toastPalMessage('Saved on this device. Sign in through Projects for cloud save.');
           }
@@ -6272,47 +6293,36 @@ applyProjectSelectionFromStorage();
       return String(value || '').trim();
     }
     function getDocumentProjectHints(data) {
-      const stored = getStoredCurrentProject() || {};
+      // A previous selection can prefill visible fields. It cannot silently
+      // determine where another form or another account sends a document.
       return {
-        projectId: trimProjectValue(data.projectId || data.project_id || stored.id || ''),
-        projectName: trimProjectValue(data.linked_project || data.job_name || data.project_name || data.project || stored.name || ''),
-        jobNumber: trimProjectValue(data.linked_job_number || data.job_number || data.job_no || localStorage.getItem('pal-shared-job-number') || stored.jobNumber || ''),
+        projectId: trimProjectValue(data.projectId || data.project_id || ''),
+        projectName: trimProjectValue(data.linked_project || data.job_name || data.project_name || data.project || ''),
+        jobNumber: trimProjectValue(data.linked_job_number || data.job_number || data.job_no || ''),
         submittedBy: trimProjectValue(data.submitted_by || data.foreman || data.supervisor || data.conducted_by || data.sup_name || '')
       };
     }
+    function isAssignedFormProject(project, uid) {
+      const grant = project.approvedAccess?.[uid];
+      return project.accessPolicyVersion === 'admin-approved-v1' && project.status === 'active'
+        && project.archived !== true && project.deleted !== true
+        && Number.isSafeInteger(project.accessVersion) && project.accessVersion > 0
+        && Array.isArray(project.approvedMemberUids) && project.approvedMemberUids.includes(uid)
+        && !!grant?.approvedBy && Array.isArray(grant.permissions) && grant.permissions.length > 0;
+    }
+    function matchesDocumentProject(project, hints) {
+      const name = cleanProjectValue(hints.projectName), job = cleanProjectValue(hints.jobNumber);
+      return !!(hints.projectId || name || job) && (!hints.projectId || project.id === hints.projectId)
+        && (!name || cleanProjectValue(project.name) === name)
+        && (!job || cleanProjectValue(project.jobNumber) === job);
+    }
     async function findProjectForDocument(data) {
-      const hints = getDocumentProjectHints(data);
-      if (palCurrentUser && !palProjects.length) {
-        try { await refreshDailyReportProjects(); } catch (err) {}
-      }
-      if (hints.projectId) {
-        const cached = palProjects.find(p => p.id === hints.projectId);
-        if (cached) return cached;
-        try {
-          const snap = await getDoc(doc(db, 'projects', hints.projectId));
-          if (snap.exists()) return { id: snap.id, ...snap.data() };
-        } catch (err) {}
-      }
-      const jobNeedle = cleanProjectValue(hints.jobNumber);
-      const nameNeedle = cleanProjectValue(hints.projectName);
-      const cachedMatch = palProjects.find(p => {
-        return (jobNeedle && cleanProjectValue(p.jobNumber) === jobNeedle) ||
-          (nameNeedle && cleanProjectValue(p.name) === nameNeedle);
-      });
-      if (cachedMatch) return cachedMatch;
-      try {
-        if (jobNeedle) {
-          const snap = await getDocs(query(collection(db, 'projects'), where('jobNumber', '==', trimProjectValue(hints.jobNumber)), limit(1)));
-          if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
-        }
-        if (nameNeedle) {
-          const snap = await getDocs(query(collection(db, 'projects'), where('name', '==', trimProjectValue(hints.projectName)), limit(1)));
-          if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
-        }
-      } catch (err) {
-        console.error('Project lookup failed', err);
-      }
-      return null;
+      const hints = getDocumentProjectHints(data), uid = palCurrentUser?.uid, epoch = palFormAuthEpoch;
+      if (!uid || auth.currentUser?.uid !== uid || !auth.currentUser.emailVerified) return null;
+      if (!palProjects.length) await refreshDailyReportProjects();
+      if (epoch !== palFormAuthEpoch || palCurrentUser?.uid !== uid || auth.currentUser?.uid !== uid) return null;
+      const matches = palProjects.filter(p => isAssignedFormProject(p, uid) && matchesDocumentProject(p, hints));
+      return matches.length === 1 ? matches[0] : null;
     }
     let palDocumentSubmissionInFlight = false;
     async function submitActiveDocumentToProject() {
@@ -6388,7 +6398,7 @@ applyProjectSelectionFromStorage();
           if (!reuseFresh()) return;
           const result = await submitEmployeeFieldFormCallable({
             formKey: form?.dataset.saveKey || active.id || '', formTitle: title,
-            projectName: hints.projectName, jobNumber: hints.jobNumber,
+            projectId: hints.projectId || '', projectName: hints.projectName, jobNumber: hints.jobNumber,
             submittedByName: hints.submittedBy || palCurrentUser?.displayName || palCurrentUser?.email || '', documentData: data
           });
           if (!reuseFresh()) return;
@@ -6404,7 +6414,7 @@ applyProjectSelectionFromStorage();
         if (!reuseFresh()) return;
         if (!project?.id) {
           if (typeof window.toastPalMessage === 'function') {
-            window.toastPalMessage('Enter the exact project name or PAL job number before submitting.');
+            window.toastPalMessage('Match one assigned project. Check the project name and job number before submitting.');
           }
           return;
         }
@@ -6426,7 +6436,7 @@ applyProjectSelectionFromStorage();
           documentData: data
         };
         if (!reuseFresh()) return;
-        await addDoc(collection(db, 'projects', project.id, 'fieldForms'), payload);
+        await protectedRecords.save(project.id, 'fieldForms', payload);
         if (!reuseFresh()) return;
         setStoredCurrentProject(project);
         if (typeof window.toastPalMessage === 'function') window.toastPalMessage('Submitted to ' + (project.name || 'project') + '.');

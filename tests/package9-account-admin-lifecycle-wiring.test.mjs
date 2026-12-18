@@ -66,7 +66,7 @@ function harness({ targetRole = 'employee', targetState = 'active', targetDisabl
       if (beforeFinish) { const hook = beforeFinish; beforeFinish = null; await hook(); }
       return adapter.finish(context, state); }
   });
-  return { docs, authUsers, calls, auth, coordinate, privilegedEvidence,
+  return { db, docs, authUsers, calls, auth, coordinate, privilegedEvidence,
     failRevoke: () => { failNextRevoke = true; }, setBeforeFinish: hook => { beforeFinish = hook; } };
 }
 
@@ -77,6 +77,67 @@ function request(overrides = {}) {
   return { targetUid: 'target-1', nextRole: 'admin', reason: 'PAL exact privileged lifecycle change',
     idempotencyKey: 'PAL_P9_LIFECYCLE_123', ...overrides };
 }
+
+test('Issue 2: even an authenticated administrator cannot approve their own account change', async () => {
+  const h = harness();
+  const before = clone(h.docs);
+  await assert.rejects(h.coordinate({ auth: h.auth, data: request({ targetUid: 'admin-1', nextRole: 'office' }),
+    action: 'assign-role' }), /Self administration/);
+  assert.deepEqual(h.docs, before);
+  assert.deepEqual(h.calls, { update: 0, revoke: 0, finish: 0 });
+});
+
+test('Issue 2: separate approval of a phone-enrolled self-service account enables audited project management', async () => {
+  const { registrationProfile } = require('../functions-account-admin/account-access-policy.js');
+  const { createProjectRecordService } = require('../functions/project-record-service.js');
+  const { verifyProjectActor } = require('../functions/project-record-auth.js');
+  const phone = { uid: 'phone-factor', factorId: 'phone' };
+  const h = harness({ targetFactors: [phone] });
+  const user = h.authUsers.get('target-1');
+  user.tokensValidAfterTime = new Date(0).toISOString();
+  h.docs.set('users/target-1', registrationProfile(user));
+  h.docs.set('projects/job', { status: 'active', accessVersion: 0 });
+  h.docs.set('users/worker', registrationProfile({ uid: 'worker', email: 'worker@example.invalid' }));
+  h.authUsers.set('worker', { uid: 'worker', emailVerified: true, disabled: false });
+  const service = createProjectRecordService({ db: h.db, timestamp: () => 'T' });
+  const grant = { action: 'approveAccess', projectId: 'job', requestId: 'a'.repeat(32),
+    targetUid: 'worker', permissions: ['formsRead'], reason: 'Assign crew to job', expectedVersion: 0 };
+  const actor = (data, time) => verifyProjectActor({ data, auth: { uid: user.uid,
+    token: { email: user.email, email_verified: true, auth_time: time, iat: time,
+      firebase: { sign_in_second_factor: 'phone', second_factor_identifier: phone.uid } } } },
+    { getUser: async uid => clone(h.authUsers.get(uid)) }, 500);
+  const denied = error => error.code === 'permission-denied';
+  await assert.rejects(service.mutate(await actor(grant, 400), grant), denied);
+  h.setBeforeFinish(() => {
+    assert.equal(h.docs.get('users/target-1').disabled, true);
+    assert.equal(h.calls.revoke, 1);
+    user.tokensValidAfterTime = new Date(450000).toISOString();
+  });
+  await h.coordinate({ auth: h.auth, data: request(), action: 'assign-role' });
+  const profile = h.docs.get('users/target-1');
+  assert.equal(profile.role, 'admin');
+  assert.equal(profile.accessLevel, 'admin');
+  assert.equal(profile.accountState, 'active');
+  const events = prefix => [...h.docs].filter(([key]) => key.startsWith(prefix + '/')).map(([, value]) => value);
+  const changes = events('accountAdminAudit');
+  assert.equal(changes.length, 1);
+  assert.deepEqual([changes[0].actorUid, changes[0].targetUid, changes[0].oldRole, changes[0].newRole],
+    ['admin-1', 'target-1', 'employee', 'admin']);
+  await assert.rejects(actor(grant, 400), denied);
+  assert.equal(events('projectSecurityOperations').length, 0);
+  const verified = await actor(grant, 499);
+  await service.mutate(verified, grant);
+  const grants = h.docs.get('projects/job').approvedAccess;
+  assert.deepEqual(Object.keys(grants), ['worker']);
+  assert.deepEqual(grants.worker.permissions, ['formsRead']);
+  assert.equal(grants.worker.approvedBy, user.uid);
+  await assert.rejects(service.list(verified, { projectId: 'job', kind: 'fieldForms', payroll: true }), denied);
+  const remove = { ...grant, permissions: [], requestId: 'b'.repeat(32), expectedVersion: 1, reason: 'Reassign crew' };
+  await service.mutate(await actor(remove, 499), remove);
+  assert.deepEqual(h.docs.get('projects/job').approvedMemberUids, []);
+  assert.deepEqual(events('projectSecurityOperations').map(event => [event.actorUid, event.recordId]),
+    [['target-1', 'worker'], ['target-1', 'worker']]);
+});
 
 test('real assign-role prepare, recovery and completed replay follow the policy plan', async () => {
   const h = harness({ targetFactors: [{ uid: 'target-factor', factorId: 'phone', phoneNumber: '+15555550123' }] });

@@ -51,9 +51,14 @@ test('employee safety forms use the approved prototype card layout', () => {
   for (const code of ['HAR','LIFT','SCF','IR','DEC','PPE','RESP','DEMO']) assert.match(projects, new RegExp('employee-form-code[^>]*>' + code + '<'));
 });
 
-test('employee project assignments grant project-member access', () => {
-  assert.match(projects, /toggleEmployeeAssignment[\s\S]*?memberEmails: assign \? arrayUnion\(employeeEmail\) : arrayRemove\(employeeEmail\)/);
-  assert.match(functions, /employee\?\.assignedProjectIds/);
+test('scheduling a worker does not grant access to a project or its history', () => {
+  const schedule = projects.slice(projects.indexOf('async function toggleEmployeeAssignment(')).split('\n  }')[0];
+  assert.match(schedule, /assignedProjectIds: assign/);
+  assert.doesNotMatch(schedule, /memberEmails:|approvedMemberUids:|approvedAccess:/);
+  const center = functions.slice(functions.indexOf('exports.getMyEmployeeCenter'), functions.indexOf('exports.submitEmployeeFieldForm'));
+  assert.match(center, /where\('approvedMemberUids', 'array-contains', uid\)/);
+  assert.match(center, /permissions\(project, uid\)\.includes\('formsRead'\)/);
+  assert.doesNotMatch(center, /assignedProjectIds|memberEmails|\.where\('email'|\.where\('accountUid'/);
 });
 
 test('employee form routes have a fixed safe return to My PAL', () => {
@@ -75,7 +80,10 @@ test('previous inspections can be copied only as a reviewed new record', () => {
   assert.match(home, /Copied from a previous inspection — review required/);
   assert.match(home, /pal-reuse-review-confirm/);
   assert.match(home, /sessionStorage\.removeItem\('pal-employee-form-reuse'\)/);
-  assert.match(functions, /collectionGroup\('fieldForms'\)\.where\('submittedByUid', '==', uid\)/);
+  const center = functions.slice(functions.indexOf('exports.getMyEmployeeCenter'), functions.indexOf('exports.submitEmployeeFieldForm'));
+  assert.match(center, /projectRecords\.list\(actor, \{ projectId: project\.id, kind: 'fieldForms' \}\)/);
+  assert.match(center, /row\.submittedByUid === uid/);
+  assert.doesNotMatch(center, /collectionGroup\('fieldForms'\)/);
 });
 
 test('Employee Center tabs and cards have green hover and keyboard focus states', () => {

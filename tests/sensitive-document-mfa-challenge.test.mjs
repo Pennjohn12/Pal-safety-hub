@@ -16,11 +16,11 @@ function fixture() {
   class PhoneAuthProvider {
     constructor(a) {assert.equal(a,auth);}
     async verifyPhoneNumber(options,verifier) {
-      assert.equal(verifier,s.verifier);assert.equal(options.session,s.session);
+      assert.equal(verifier,s.verifier);assert.equal(options.session,s.session);assert.equal(options.multiFactorHint,s.hint);assert.equal(Object.hasOwn(options,'phoneNumber'),false);
       calls.push('send');s.sendEntered.resolve();if(s.sendGate) await s.sendGate.promise;
-      return 'synthetic-verification';
+      return s.ticket??'synthetic-verification';
     }
-    static credential(id,code) {assert.equal(id,'synthetic-verification');assert.match(code,/^\d{6}$/);calls.push('credential');return {id,code};}
+    static credential(id,code) {assert.equal(id,s.ticket??'synthetic-verification');assert.match(code,/^\d{6}$/);calls.push('credential');return {id,code};}
   }
   const sdk={PhoneAuthProvider,PhoneMultiFactorGenerator:{assertion:c=>({c})},
     multiFactor:()=>{throw Error('Enrollment forbidden');},reload:async()=>{throw Error('Enrollment forbidden');},
@@ -28,7 +28,8 @@ function fixture() {
     getMultiFactorResolver(a,error) {
       assert.equal(a,auth);assert.equal(error.code,'auth/multi-factor-auth-required');calls.push('resolver');
       s.session={synthetic:true};s.resolverEntered.resolve();
-      return {session:s.session,hints:[{uid:'factor-1',factorId:'phone',phoneNumber:'+1******0123'}],
+      s.hint={uid:s.factorId??'factor-1',factorId:'phone',phoneNumber:s.displayPhone??'+1******0123'};
+      return s.resolver={session:s.session,hints:[s.hint],
         async resolveSignIn(assertion) {
           assert.match(assertion.c.code,/^\d{6}$/);calls.push('resolve');s.resolveEntered.resolve();
           if(s.resolveGate) await s.resolveGate.promise;
@@ -91,7 +92,7 @@ test('duplicate Send, Verify and password attempts never create another mutation
 test('uncertain SMS send keeps document sign-in blocked after cleanup and refuses a replacement challenge',async()=>{
   const f=fixture();f.s.sendGate=deferred();assert.equal(f.host.offer(errorFor()),true);
   const sent=f.host.send();await f.s.sendEntered.promise;f.s.sendGate.reject(Error('PRIVATE uncertain SMS'));
-  await sent;assert.equal(f.host.view().phase,'blocked');assert.equal(f.host.blocksPasswordLogin(),true);
+  await sent;assert.equal(f.host.view().phase,'send-uncertain');assert.equal(f.host.view().visible,true);assert.match(f.host.view().message,/could not confirm that a text was sent/);assert.equal(f.host.blocksPasswordLogin(),true);
   assert.equal(await f.host.cancel(),false);assert.equal(await f.host.accountChanged(),false);
   assert.equal(f.host.offer(errorFor()),false);await f.host.send();await f.host.verify('123456');
   assert.equal(f.calls.filter(c=>c==='send').length,1);assert.equal(f.calls.filter(c=>c==='clear').length,1);
@@ -148,7 +149,7 @@ function loginSource() {
   assert.ok(source.includes('sensitiveDocumentMfaChallenge.blocksPasswordLogin()'));
   assert.ok(source.includes('sensitiveDocumentMfaChallenge.offer(e)'));return source;
 }
-test('actual doLogin error branch offers MFA without falling through to password success or duplicate sign-in',async()=>{
+test('actual sign-in starts one automatic phone request only after a matching MFA response',async()=>{
   const f=fixture(),nodes={'login-email':{value:'synthetic@example.invalid'},'login-password':{value:'synthetic-only'},
     'login-btn':{},'login-error':{classList:{remove(){}}},'view-login':{classList:{contains:()=>true}}};let signIns=0,enteredApp=0;
   const c=vm.createContext({document:{getElementById:id=>nodes[id]},auth:f.auth,loginInProgress:false,
@@ -158,8 +159,8 @@ test('actual doLogin error branch offers MFA without falling through to password
     clearMyEmployeeCenterPrivateState:()=>{enteredApp++;},updateUserUI:()=>{enteredApp++;}});
   vm.runInContext(loginSource()+'\nthis.login=doLogin;',c);
   await c.login();assert.equal(signIns,1);assert.equal(nodes['login-password'].value,'');
-  assert.equal(f.host.view().phase,'offered');assert.equal(enteredApp,0);assert.deepEqual(f.calls,[]);
-  await c.login();assert.equal(signIns,1);assert.equal(enteredApp,0);
+  assert.equal(f.host.view().phase,'code');assert.equal(enteredApp,0);assert.deepEqual(f.calls,['resolver','verifier','send']);
+  await c.login();assert.equal(signIns,1);assert.equal(enteredApp,0);assert.equal(f.calls.filter(c=>c==='send').length,1);
 });
 
 function pageHost(enabled=false) {
@@ -168,7 +169,7 @@ function pageHost(enabled=false) {
     'sensitive-document-mfa-verifier','sensitive-document-mfa-code','sensitive-document-mfa-verify','sensitive-document-mfa-cancel','login-email','login-password','view-login']){
     nodes.set(id,{value:'',hidden:true,isConnected:true,classList:{contains:()=>true},addEventListener(type,fn){events.set(id+':'+type,fn);listened.push(id+':'+type);}});
   }
-  class RecaptchaVerifier {constructor(a,node,options){assert.equal(a,f.auth);assert.equal(node,nodes.get('sensitive-document-mfa-verifier'));assert.equal(options.size,'normal');f.calls.push('page-verifier');f.s.verifier=this;}clear(){f.calls.push('clear');}}
+  class RecaptchaVerifier {constructor(a,node,options){assert.equal(a,f.auth);assert.equal(node,nodes.get('sensitive-document-mfa-verifier'));assert.equal(options.size,'compact');f.calls.push('page-verifier');f.s.verifier=this;}clear(){f.calls.push('clear');}}
   const c=vm.createContext({createSensitiveDocumentMfaChallenge,linkedHistoryApp:f.app,auth:f.auth,PAL_IS_STAGING:true,
     ...f.sdk,RecaptchaVerifier,currentProject:null,document:{getElementById:id=>nodes.get(id)},
     window:{addEventListener:(type,fn)=>{events.set(type,fn);listened.push(type);}}});
@@ -187,9 +188,9 @@ test('actual inactive page host mounts without verifier, SDK effects or action l
 test('actual page host connects explicit actions and retires the captured project/navigation context',async()=>{
   const f=pageHost(true);assert.deepEqual(f.calls,[]);assert.equal(f.api.offer(errorFor()),true);
   assert.equal(f.nodes.get('sensitive-document-mfa-challenge').hidden,false);
-  assert.ok(f.events.has('sensitive-document-mfa-send:click'));
+  assert.equal(f.events.has('sensitive-document-mfa-send:click'),false);
   assert.ok(f.events.has('sensitive-document-mfa-verify:click'));
-  await f.events.get('sensitive-document-mfa-send:click')();assert.equal(f.calls.filter(x=>x==='page-verifier').length,1);
+  await f.api.send();assert.equal(f.calls.filter(x=>x==='page-verifier').length,1);
   assert.equal(f.nodes.get('sensitive-document-mfa-code').disabled,false);
   f.nodes.get('sensitive-document-mfa-code').value='123456';f.c.currentProject={id:'other-project'};
   await f.events.get('sensitive-document-mfa-verify:click')();assert.equal(f.calls.includes('resolve'),false);
@@ -241,4 +242,81 @@ test('source exposes no enrollment, persistence, SDK download, automatic retry o
   for(const forbidden of ['localStorage','sessionStorage','indexedDB','console.','fetch(','.beginEnrollment(','.confirmEnrollment(','.signOut(', 'https://']) assert.equal(source.includes(forbidden),false,forbidden);
   assert.equal(source.includes("import {createPrivilegedSmsMfaController}"),true);
   assert.equal(source.includes("import {createPrivilegedSmsMfaSdkAdapter}"),true);
+});
+
+test('masked display labels with a hidden country code or shorter suffix still use the enrolled SDK phone hint',async()=>{
+  for(const displayPhone of ['+*******0123','+*********23','+1******23','********23','+1••••••0123']){
+    const f=fixture();f.s.displayPhone=displayPhone;await ready(f);
+    assert.equal(f.calls.filter(c=>c==='send').length,1);
+    assert.ok(!JSON.stringify(f.states).includes(displayPhone));assert.equal(f.host.view().visible,true);
+    await f.host.verify('123456');assert.equal(f.calls.filter(c=>c==='resolve').length,1);
+  }
+});
+test('a malformed phone hint keeps a safe explanation visible without invoking the provider',async()=>{
+  const f=fixture();f.s.displayPhone='invalid PRIVATE';assert.ok(f.host.offer(errorFor()));await f.host.send();
+  assert.equal(f.host.view().phase,'unavailable');assert.equal(f.host.view().visible,true);assert.equal(f.host.blocksPasswordLogin(),true);
+  assert.doesNotMatch(f.host.view().message,/PRIVATE|sent a six-digit/);assert.deepEqual(f.calls,['resolver']);
+  await f.host.send();assert.deepEqual(f.calls,['resolver']);assert.equal(await f.host.cancel(),true);
+  assert.equal(f.host.view().visible,false);
+});
+test('an incomplete code keeps the current challenge and does not resolve or request another code',async()=>{
+  const f=fixture();await ready(f);await f.host.verify('123');
+  assert.equal(f.host.view().codeRequired,true);assert.equal(f.host.view().canVerify,true);
+  assert.match(f.host.view().message,/all six digits/);assert.ok(!f.calls.includes('resolve'));
+  await f.host.verify('123456');assert.equal(f.calls.filter(c=>c==='resolve').length,1);assert.equal(f.calls.filter(c=>c==='send').length,1);
+});
+
+test('display punctuation, opaque factor IDs and long SDK responses use the original hint, session and credential',async()=>{
+  for(const label of ['+1 (***) ***-**23','+1\u202f●●●\u2011●●●\u20110123','+1-xxx-xxx-0123']){
+    const f=fixture();f.s.displayPhone=label;f.s.factorId='dHlwZSs/A+I=';f.s.ticket='PRIVATE'.repeat(94);
+    await ready(f);await f.host.send();await f.host.verify('123456');
+    assert.deepEqual(f.calls,['resolver','verifier','send','credential','resolve','clear']);
+    assert.equal(f.auth.currentUser,f.s.user);
+    for(const privateValue of [label,f.s.factorId,'PRIVATE','123456','0123'])
+      assert.ok(!JSON.stringify(f.states).includes(privateValue));
+  }
+});
+
+test('invalid hints, missing resolver and verifier failures have distinct fixed support references with no provider call',async()=>{
+  for(const [step,change] of [
+    ['PAL-02',f=>{f.sdk.getMultiFactorResolver=()=>{throw Error('PRIVATE');};}],
+    ['PAL-03',f=>{f.sdk.getMultiFactorResolver=()=>({hints:[]});}],
+    ['PAL-04',f=>{f.s.factorId='x'.repeat(129);}],
+    ['PAL-04',f=>{f.s.factorId='bad\nid';}],
+    ['PAL-05',f=>{f.s.displayPhone='PRIVATE';}],
+    ['PAL-05',f=>{f.s.displayPhone='***1234\n';}],
+    ['PAL-05',f=>{f.s.displayPhone='x'.repeat(49);}],
+    ['PAL-07',f=>{f.s.verifierGate=deferred();}]
+  ]){
+    const f=fixture();change(f);assert.equal(f.host.offer(errorFor()),true);
+    const sent=f.host.send();
+    if(f.s.verifierGate){await f.s.verifierEntered.promise;f.s.verifierGate.reject(Error('PRIVATE'));}
+    const result=await sent;
+    assert.equal(result.phase,'unavailable');assert.ok(result.message.endsWith(step+'.'));
+    assert.doesNotMatch(JSON.stringify(f.states),/PRIVATE|123456/);assert.equal(f.calls.includes('send'),false);
+    assert.equal(f.auth.currentUser,null);
+  }
+});
+
+test('changing the original hint or session while the security check opens prevents sending',async()=>{
+  for(const change of [s=>s.hint.uid='other',s=>s.hint.phoneNumber='+1******0124',
+    s=>s.resolver.hints.push({...s.hint}),s=>s.resolver.session={other:true}]){
+    const f=fixture();f.s.verifierGate=deferred();f.host.offer(errorFor());const pending=f.host.send();
+    await f.s.verifierEntered.promise;change(f.s);f.s.verifierGate.resolve();
+    const result=await pending;assert.match(result.message,/PAL-08/);
+    assert.deepEqual(f.calls,['resolver','verifier','clear']);
+  }
+});
+
+test('a changed session before code entry cannot resolve a different account',async()=>{
+  const f=fixture();await ready(f);f.s.resolver.session={other:true};await f.host.verify('123456');
+  assert.equal(f.calls.includes('credential'),false);assert.equal(f.calls.includes('resolve'),false);
+  assert.equal(f.auth.currentUser,null);
+});
+
+test('an unusable response after dispatch blocks repeat requests and never discloses its value',async()=>{
+  const f=fixture();f.s.ticket='PRIVATE'.repeat(586);f.host.offer(errorFor());
+  const result=await f.host.send();assert.equal(result.phase,'send-uncertain');assert.match(result.message,/PAL-11/);
+  assert.equal(await f.host.cancel(),false);assert.equal(f.host.offer(errorFor()),false);await f.host.send();
+  assert.equal(f.calls.filter(x=>x==='send').length,1);assert.doesNotMatch(JSON.stringify(f.states),/PRIVATE/);
 });

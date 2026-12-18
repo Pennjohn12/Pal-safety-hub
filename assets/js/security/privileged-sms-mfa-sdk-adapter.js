@@ -1,7 +1,21 @@
-// Unimported local adapter candidate for Firebase Web Auth 10.12.0-shaped bindings.
-// No SDK import, live eligibility source, verifier, network call, or page wiring here.
+// Firebase Web Auth bindings are supplied by the caller.
 const PHONE = /^\+[1-9]\d{7,14}$/;
 const UID = /^[A-Za-z0-9:_-]{1,128}$/;
+
+// The second-factor identifier is an opaque enrollment ID, distinct from a user UID.
+// Keep bounded, printable identifiers, including padded/base64 IDs, byte-for-byte.
+export function validPhoneEnrollmentId(id) {
+  return typeof id === 'string' && id.length <= 128 && /^[A-Za-z0-9:_+/-]+={0,2}$/.test(id);
+}
+
+function phoneLabel(value) {
+  if (typeof value !== 'string' || value.length > 48) return null;
+  if (PHONE.test(value)) return value;
+  // Only normalize display punctuation in an obfuscated label. No displayed
+  // value can ever become the SMS destination or be used to pick a factor.
+  const compact = value.replace(/[ ()\u00a0\u202f.\u2010\u2011-]/g, '').replace(/[●•*xX]/g, '*');
+  return /^\+?\d{0,3}\*{2,15}\d{0,4}$/.test(compact) ? compact : null;
+}
 
 function deny() {
   const error = new Error('Privileged SMS MFA setup is unavailable.');
@@ -30,6 +44,9 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
   let lastFlowId = -1;
   let activeFlowId = null;
   let reauthRequired = false;
+  // Fixed, local support references only. Never report SDK data or error text.
+  let signInStep = 'PAL-01';
+  const mark = (flow, step) => { if (flow.kind === 'sign-in') signInStep = step; };
   const trustedSetup = typeof setupEligibility === 'function' ? setupEligibility : async () => deny();
   const firstFactor = typeof reauthenticateFirstFactor === 'function'
     ? reauthenticateFirstFactor : async () => deny();
@@ -90,24 +107,36 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
     return verificationId;
   }
   function bindHint(flow, resolver) {
-    if (!resolver || !Array.isArray(resolver.hints) || resolver.hints.length !== 1
-      || !resolver.session || typeof resolver.resolveSignIn !== 'function') deny();
-    const hint = resolver.hints[0];
-    if (!hint || !UID.test(hint.uid) || hint.factorId !== 'phone'
-      || typeof hint.phoneNumber !== 'string'
-      || !(PHONE.test(hint.phoneNumber) || /^\+\d{1,3}[•*xX]{2,}\d{4}$/.test(hint.phoneNumber))) deny();
+    mark(flow,'PAL-03');
+    const hints = resolver?.hints, session = resolver?.session;
+    if (!Array.isArray(hints) || hints.length !== 1 || !session
+      || typeof resolver.resolveSignIn !== 'function') deny();
+    mark(flow,'PAL-04');
+    const hint = hints[0], uid = hint?.uid;
+    if (hint?.factorId !== 'phone' || !validPhoneEnrollmentId(uid)) deny();
+    mark(flow,'PAL-05');
+    const label = phoneLabel(hint.phoneNumber);
+    if (!label) deny();
     flow.resolver = resolver;
-    flow.session = resolver.session;
+    flow.session = session;
     flow.hint = hint;
-    flow.projectedHint = Object.freeze({uid:hint.uid,factorId:'phone',phoneNumber:hint.phoneNumber});
+    flow.projectedHint = Object.freeze({uid,factorId:'phone',phoneNumber:label});
     flow.projectedResolver = Object.freeze({hints:Object.freeze([flow.projectedHint]),
       session:Object.freeze({flowId:flow.id})});
+    mark(flow,'PAL-06');
     return flow.projectedResolver;
+  }
+  function sameChallenge(flow) {
+    const hints = flow.resolver.hints;
+    return flow.resolver.session === flow.session && Array.isArray(hints) && hints.length === 1
+      && hints[0] === flow.hint && flow.hint.uid === flow.projectedHint.uid
+      && flow.hint.factorId === 'phone' && phoneLabel(flow.hint.phoneNumber) === flow.projectedHint.phoneNumber;
   }
 
   return Object.freeze({
     // Local observation only. No SDK call, identity, token or reset capability.
     getRecoveryState() { return reauthRequired ? 'reauthentication-required' : 'ready'; },
+    getSignInStep() { return signInStep; },
     async readSetupEligibility(user, {flowId} = {}) {
       if (!sameUser(auth,user)) deny();
       const flow = start(flowId,'enrollment',user);
@@ -192,6 +221,7 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
       });
     },
     async getChallengeResolver(error, {flowId,kind} = {}) {
+      if (kind === 'sign-in') signInStep = 'PAL-01';
       if (error?.code !== 'auth/multi-factor-auth-required'
         || !['sign-in','fresh-reauth'].includes(kind)) deny();
       const operation = kind === 'sign-in' ? 'signIn' : 'reauthenticate';
@@ -201,6 +231,7 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
       if (kind === 'fresh-reauth' ? !sameUser(auth,user) : auth.currentUser !== null) deny();
       const flow = start(flowId,kind,user);
       return effect(flow, async () => {
+        mark(flow,'PAL-02');
         const resolver = sdk.getMultiFactorResolver(auth,error);
         if (kind === 'fresh-reauth' && !sameUser(auth,user)) deny();
         if (kind === 'sign-in' && auth.currentUser !== null) deny();
@@ -214,14 +245,30 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
       if (resolver !== flow.projectedResolver || hint !== flow.projectedHint
         || flow.verificationId) deny();
       return effect(flow, async () => {
+        mark(flow,'PAL-07');
         const challenge = await verifier(flow);
         owned(flowId,flow.kind);
+        mark(flow,'PAL-08');
+        if (!sameChallenge(flow)
+          || (flow.kind === 'sign-in' ? auth.currentUser !== null : !sameUser(auth,flow.user))) deny();
+        mark(flow,'PAL-09');
         const provider = new sdk.PhoneAuthProvider(auth);
+        mark(flow,'PAL-10');
         const verificationId = await requestCode(provider,
           {multiFactorHint:flow.hint,session:flow.session},challenge);
-        owned(flowId,flow.kind);
-        flow.verificationId = verificationId;
-        return {verificationId,expiresAt:expiry()};
+        mark(flow,'PAL-11');
+        try {
+          owned(flowId,flow.kind);
+          if (verificationId.length > 4096 || !sameChallenge(flow)) deny();
+          flow.verificationId = verificationId;
+          // Keep the provider's opaque ID exclusively in this owned flow. The
+          // controller needs only a short reference and its original resolver.
+          return {verificationId:'challenge-'+flow.id,expiresAt:expiry()};
+        } catch {
+          // A text may already have gone out. Do not offer a replacement send.
+          reauthRequired = true;
+          deny();
+        }
       });
     },
     async resolveChallenge({resolver,hint,verificationId,smsCode,flowId} = {}) {
@@ -229,9 +276,10 @@ export function createPrivilegedSmsMfaSdkAdapter({ auth, sdk, setupEligibility,
       if (!flow || !['sign-in','fresh-reauth'].includes(flow.kind)) deny();
       owned(flowId,flow.kind);
       if (resolver !== flow.projectedResolver || hint !== flow.projectedHint
-        || verificationId !== flow.verificationId || !/^\d{6}$/.test(smsCode)) deny();
+        || !flow.verificationId || verificationId !== 'challenge-'+flow.id
+        || !sameChallenge(flow) || !/^\d{6}$/.test(smsCode)) deny();
       return effect(flow, async () => {
-        const credential = sdk.PhoneAuthProvider.credential(verificationId,smsCode);
+        const credential = sdk.PhoneAuthProvider.credential(flow.verificationId,smsCode);
         const assertion = sdk.PhoneMultiFactorGenerator.assertion(credential);
         let result;
         try { result = await flow.resolver.resolveSignIn(assertion); }

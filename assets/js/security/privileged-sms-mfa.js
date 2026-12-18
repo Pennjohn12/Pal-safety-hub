@@ -1,11 +1,13 @@
-// Local-only SMS MFA UI controller. No production page imports this module.
+import {validPhoneEnrollmentId} from './privileged-sms-mfa-sdk-adapter.js';
+
+// SMS MFA UI controller.
 // Adapter contract: every transient SDK resource belongs to its flowId; clearTransient
 // clears only that flow, including resources produced by an operation that finishes late.
 // Cancel cannot undo an SMS already sent or a Firebase enrollment already committed.
 // getRecoveryState is synchronous and local: 'ready' or 'reauthentication-required'.
 // It reports availability, never authentication authority or permission to reset.
 const PHONE = /^\+[1-9]\d{7,14}$/;
-const MASKED_PHONE = /^\+\d{1,3}[•*xX]{2,}\d{4}$/;
+const MASKED_PHONE = /^\+?\d{0,3}[•*xX]{2,15}\d{0,4}$/;
 const CODE = /^\d{6}$/;
 const UID = /^[A-Za-z0-9:_-]{1,128}$/;
 const METHODS = Object.freeze(['readSetupEligibility', 'reauthenticateFirstFactor',
@@ -22,7 +24,7 @@ function exact(value, names) {
     || Object.keys(value).sort().join('|') !== [...names].sort().join('|')) deny();
   return value;
 }
-function mask(phone) { return `•••${phone.slice(-4)}`; }
+function mask(phone) { return /\d{4}$/.test(phone) ? '•••'+phone.slice(-4) : null; }
 function verification(value, now) {
   exact(value, ['verificationId', 'expiresAt']);
   if (typeof value.verificationId !== 'string' || !value.verificationId
@@ -177,7 +179,7 @@ export function createPrivilegedSmsMfaController({ enabled = false, adapter, now
         current(startRevision);
         if (!Array.isArray(resolver.hints) || resolver.hints.length !== 1) deny();
         const hint = exact(resolver.hints[0], ['uid', 'factorId', 'phoneNumber']);
-        if (!UID.test(hint.uid) || hint.factorId !== 'phone'
+        if (!validPhoneEnrollmentId(hint.uid) || hint.factorId !== 'phone'
           || typeof hint.phoneNumber !== 'string'
           || !(PHONE.test(hint.phoneNumber) || MASKED_PHONE.test(hint.phoneNumber))) deny();
         const sent = verification(await adapter.sendChallengeCode({ resolver, hint,

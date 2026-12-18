@@ -14,9 +14,20 @@ const readers=slice('  window.openEmployeeOrientation =','  window.openEmployeeP
   slice('  window.startEmployeeFormReuse =','  async function loadUserProfile(user)');
 const logout=slice('  async function doLogout()','  //  PROJECTS');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-const data=name=>({profile:{name},orientation:{id:'private-'+name},certifications:[{url:'https://example.invalid/'+name}],
+const data=name=>({employeeRecordsAvailable:true,profile:{name},orientation:{id:'private-'+name},certifications:[{url:'https://example.invalid/'+name}],
   history:[{id:'form-'+name,formKey:'harness-checklist',documentData:{notes:name}}]});
 
+test('unconfirmed links hide private cards and orientation without losing ordinary form history',async()=>{
+  for(const flag of [false,undefined,'true']){
+    const {c,set}=fixture();set('A');
+    const load=c.loadMyEmployeeCenter(true);
+    c.loads[0].resolve({data:{...data('A'),employeeRecordsAvailable:flag}});await load;
+    assert.equal(c.myEmployeeCenterData.orientation,null);
+    assert.equal(c.myEmployeeCenterData.certifications.length,0);
+    assert.equal(c.myEmployeeCenterData.history[0].id,'form-A');
+    c.openEmployeeOrientation();assert.equal(c.location.href,'');
+  }
+});
 test('My PAL cache excludes incident/protected history and direct reuse cannot bypass that boundary',async()=>{
   const f=fixture(),c=f.c;f.set('A');const run=c.loadMyEmployeeCenter(true);
   const response=data('A');response.history.push(
@@ -50,6 +61,10 @@ function fixture(){
     sensitiveDocumentJourney={clear:lane=>cleanupCalls.push('document-'+lane)};
     sensitiveUploadBatchRecovery={invalidate:()=>cleanupCalls.push('upload-recovery')};
     sensitiveDocumentMfaChallenge={accountChanged:async()=>true,blocksPasswordLogin:()=>false,offer:()=>false};
+    PAL_DOCUMENT_MFA_CHALLENGE_ENABLED=false;PAL_IS_STAGING=false;
+    projectCancels=0;phoneResets=0;
+    projectMfaVerification={cancel:()=>projectCancels++};
+    employeePhoneSetup={accountChanged:()=>phoneResets++};
     documentMfaNavigationEpoch=0;currentProject=null;
     retireDocumentMfaChallenge=()=>{}; // Challenge lifecycle has its own composed suite.
     getMyEmployeeCenterCallable=()=>new Promise((resolve,reject)=>loads.push({resolve,reject}));
@@ -70,6 +85,7 @@ test('A logout B with delayed A success and failed B refresh cannot retain A cer
   const f=fixture(),c=f.c;f.set('A');let loaded=c.loadMyEmployeeCenter(true);c.loads[0].resolve({data:data('A')});await loaded;
   assert.equal(c.myEmployeeCenterDataUid,'A');assert.equal(f.nodes.get('employee-center-cert-list').textContent,'A');
   const old=c.loadMyEmployeeCenter(true),signedOut=f.emit(null);
+  assert.equal(c.projectCancels,1);assert.equal(c.phoneResets,1);
   assert.deepEqual(Array.from(c.cleanupCalls),['w4','payroll','vault','document-upload','upload-recovery']);
   assert.equal(c.myEmployeeCenterData,null);await signedOut;
   const authB=f.emit('B');c.profiles[0].resolve({uid:'B',role:'employee'});await authB;

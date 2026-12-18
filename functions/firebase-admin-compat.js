@@ -13,6 +13,7 @@ const firestore = typeof admin.firestore === 'function'
   : (...args) => firestoreApi.getFirestore(...args);
 firestore.FieldValue = admin.firestore?.FieldValue || firestoreApi.FieldValue;
 firestore.Timestamp = admin.firestore?.Timestamp || firestoreApi.Timestamp;
+firestore.FieldPath = admin.firestore?.FieldPath || firestoreApi.FieldPath;
 
 const auth = typeof admin.auth === 'function'
   ? admin.auth.bind(admin)

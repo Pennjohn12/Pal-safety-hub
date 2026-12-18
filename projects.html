@@ -1666,35 +1666,43 @@
           <p>Environmental Services</p>
         </div>
       </div>
-      <h3>Sign In</h3>
-      <p class="sub">Access your projects - field or office</p>
-      <div class="error-msg" id="login-error"></div>
-      <div class="field">
-        <label>Email</label>
-        <input type="email" id="login-email" placeholder="you@palcorp.com" autocomplete="email" />
+      <div id="pal-login-credentials">
+        <h3>Sign In</h3>
+        <p class="sub">Access your projects - field or office</p>
+        <div class="error-msg" id="login-error"></div>
+        <div class="field">
+          <label>Email</label>
+          <input type="email" id="login-email" placeholder="you@palcorp.com" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" />
+        </div>
+        <button class="btn-primary" id="login-btn" type="button" onclick="doLogin()">Sign In</button>
+        <div id="email-verification-actions" style="display:none;margin-top:12px;gap:8px;flex-wrap:wrap;">
+          <button class="btn-outline" id="check-verification-btn" type="button" onclick="checkEmailVerification()">I Verified My Email</button>
+          <button class="link-btn" id="resend-verification-btn" type="button" onclick="resendVerificationEmail()">Resend Verification Email</button>
+          <button class="link-btn" type="button" onclick="doLogout()">Use a Different Account</button>
+        </div>
+        <div class="login-footer">
+          Don't have an account? <button class="link-btn" onclick="showRegister()">Create one</button>
+        </div>
       </div>
-      <div class="field">
-        <label>Password</label>
-        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" />
-      </div>
-      <button class="btn-primary" id="login-btn" type="button" onclick="doLogin()">Sign In</button>
-      <section id="sensitive-document-mfa-challenge" hidden aria-label="Sign-in verification">
-        <p id="sensitive-document-mfa-message" role="status" aria-live="polite"></p>
-        <button class="btn-outline" id="sensitive-document-mfa-send" type="button">Send code</button>
-        <div id="sensitive-document-mfa-verifier"></div>
-        <label for="sensitive-document-mfa-code">Verification code</label>
-        <input id="sensitive-document-mfa-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" disabled />
-        <button class="btn-outline" id="sensitive-document-mfa-verify" type="button" disabled>Verify code</button>
-        <button class="link-btn" id="sensitive-document-mfa-cancel" type="button">Cancel verification</button>
+      <section id="sensitive-document-mfa-challenge" hidden aria-labelledby="pal-phone-heading">
+        <h3 id="pal-phone-heading" tabindex="-1">Check your phone</h3>
+        <p class="sub" style="line-height:1.45;margin-bottom:16px" id="sensitive-document-mfa-message" role="status" aria-live="polite"></p>
+        <div id="sensitive-document-mfa-verifier" style="max-width:100%;overflow:auto"></div>
+        <div id="pal-phone-entry" hidden>
+          <div class="field">
+            <label for="sensitive-document-mfa-code">Six-digit code</label>
+            <input id="sensitive-document-mfa-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-describedby="sensitive-document-mfa-message" style="font-size:22px;font-weight:700;text-align:center;letter-spacing:.35em;width:100%;min-width:0" disabled />
+          </div>
+          <button class="btn-primary" id="sensitive-document-mfa-verify" type="button" disabled>Verify and sign in</button>
+        </div>
+        <div style="text-align:center;margin-top:18px">
+          <button class="link-btn" id="sensitive-document-mfa-cancel" type="button">Cancel verification</button>
+        </div>
       </section>
-      <div id="email-verification-actions" style="display:none;margin-top:12px;gap:8px;flex-wrap:wrap;">
-        <button class="btn-outline" id="check-verification-btn" type="button" onclick="checkEmailVerification()">I Verified My Email</button>
-        <button class="link-btn" id="resend-verification-btn" type="button" onclick="resendVerificationEmail()">Resend Verification Email</button>
-        <button class="link-btn" type="button" onclick="doLogout()">Use a Different Account</button>
-      </div>
-      <div class="login-footer">
-        Don't have an account? <button class="link-btn" onclick="showRegister()">Create one</button>
-      </div>
     </div>
   </div>
 </div>
@@ -1729,8 +1737,9 @@
         <input type="email" id="reg-email" placeholder="you@palcorp.com" />
       </div>
       <div class="field">
-        <label>Password</label>
-        <input type="password" id="reg-password" placeholder="Min. 6 characters" />
+        <label for="reg-password">Password</label>
+        <input type="password" id="reg-password" placeholder="Min. 12 characters" autocomplete="new-password" aria-describedby="reg-password-requirements" />
+        <div class="helper-text" id="reg-password-requirements">Use at least 12 characters, including an uppercase letter, a lowercase letter, a number, and a special character (such as !, @, or #).</div>
       </div>
       <button class="btn-primary" id="reg-btn" onclick="doRegister()">Create Account</button>
       <div class="login-footer">
@@ -2041,6 +2050,7 @@
     <div class="header-right"><div class="user-chip"><div class="avatar" id="employee-center-avatar">?</div><span id="employee-center-user-name">Employee</span></div><button class="btn-icon" onclick="doLogout()">Sign out</button></div>
   </div>
   <main class="employee-center-shell">
+    <button id="employee-phone-setup" class="btn-outline" type="button" hidden style="display:none;max-width:100%;white-space:normal;margin:0 0 12px" onclick="openOwnPhoneSetup()">Set up phone verification</button>
     <div class="tabs" id="employee-center-tabs">
       <button class="tab active" onclick="switchEmployeeCenterTab('employee-center-home',this)">My Home</button>
       <button class="tab" onclick="switchEmployeeCenterTab('employee-center-orientation',this)">Orientation</button>
@@ -2114,6 +2124,7 @@
   </div>
 
   <div class="page-wrap">
+    <button id="header-phone-setup" class="btn-outline" type="button" hidden style="display:none;max-width:100%;white-space:normal;margin:0 0 12px" onclick="openOwnPhoneSetup()">Set up phone verification</button>
     <div class="tabs" id="main-dashboard-tabs" style="margin-bottom:20px;">
       <button class="tab active" onclick="switchMainTab('main-operations-dashboard', this)">My Operations</button>
       <button class="tab" onclick="switchMainTab('main-projects', this)">Projects</button>
@@ -3058,7 +3069,7 @@
           <button class="btn-outline" onclick="loadUserAccessPanel(true)">Refresh</button>
         </div>
       </div>
-      <div class="helper-text" style="margin-bottom:14px;">Review accounts created through PAL Safety Hub and assign the correct access level. Employee / Intake Only users can use public intake links, but cannot open the signed-in project dashboard. Disabled users have no working app access.</div>
+      <div class="helper-text" style="margin-bottom:14px;">These are the roles saved on PAL accounts. Project access and payroll permissions are managed separately. Only another Admin can change your role.</div>
       <div class="access-invite-panel">
         <h3>Saved Email Grants — Historical</h3>
         <div class="helper-text">Existing saved grants are shown for review only. They no longer grant access during sign-up and cannot be changed from the browser.</div>
@@ -3212,6 +3223,8 @@
       <div class="detail-actions">
         <button class="btn-outline" onclick="openProjectFieldFormsMenu()">Field Forms</button>
         <button class="btn-outline" onclick="copyProjectLink()">Copy Project Link</button>
+        <button class="btn-outline" id="project-access-admin-button" hidden>Approve Project Access</button>
+        <button class="btn-outline" id="project-payroll-read-button" hidden>View Protected Payroll</button>
       </div>
     </div>
 
@@ -4245,7 +4258,7 @@
 <script type="module">
 import { bindEmployeeCertificationUpload } from './assets/js/employee-certification-upload.mjs';
 import { certificationCivilDay, certificationDaysUntil, selectCurrentCertifications } from './assets/js/employee-certification-current.mjs';
-  import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, onIdTokenChanged, updateProfile, sendEmailVerification, reload, getIdToken, multiFactor, getMultiFactorResolver, PhoneAuthProvider, PhoneMultiFactorGenerator, RecaptchaVerifier } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, onIdTokenChanged, updateProfile, sendEmailVerification, reload, getIdToken, getIdTokenResult, EmailAuthProvider, reauthenticateWithCredential, multiFactor, getMultiFactorResolver, PhoneAuthProvider, PhoneMultiFactorGenerator, RecaptchaVerifier } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
   import { collection, collectionGroup, addDoc, getDocs, doc, getDoc, setDoc, updateDoc, arrayUnion, arrayRemove, serverTimestamp, Timestamp, query, orderBy, onSnapshot, where, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
   import { PAL_TRANSLATIONS } from "./assets/js/pal-translations.js?v=2026-08-19-spanish-orientation-video";
@@ -4321,7 +4334,6 @@ import { certificationCivilDay, certificationDaysUntil, selectCurrentCertificati
     accessGrantIdForEmail,
     accessRoleClass as baseAccessRoleClass,
     accessRoleLabel as baseAccessRoleLabel,
-    accessRoleValue as baseAccessRoleValue,
     cleanAccessText,
     profileIsAdminRole,
     profileIsDisabledRole,
@@ -4371,6 +4383,17 @@ import { certificationCivilDay, certificationDaysUntil, selectCurrentCertificati
     typedSignatureToImage
   } from "./assets/js/forms/signatures.js";
 
+  import { openProjectPayrollPanel } from "./assets/js/security/project-payroll-panel.js";
+  import { openProjectAccessPanel } from "./assets/js/security/project-access-panel.js";
+  import { createProjectMfaVerification } from "./assets/js/security/project-mfa-verification.js";
+  import { createEmployeePhoneSetup, readEmployeeMfaSetupProfile } from "./assets/js/security/employee-phone-setup.js";
+  import { createProjectRecordClient, PROJECT_PERMISSION_LABELS, canApproveProjectAccess, canViewProjectPayroll } from "./assets/js/security/project-record-client.js";
+  const protectedRecords = createProjectRecordClient({
+    invoke: async (name, data) => (await linkedHistoryCallable(linkedHistoryGetFunctions(linkedHistoryApp, 'us-central1'), name)(data)).data,
+    currentUid: () => currentUser?.uid && currentUser.uid === auth.currentUser?.uid ? currentUser.uid : null,
+    currentSession: () => employeeCenterAuthGeneration,
+    randomBytes: count => crypto.getRandomValues(new Uint8Array(count))
+  });
   //  State 
   let currentUser = null;
   let backupVerificationGeneration = 0;
@@ -4562,17 +4585,29 @@ import { certificationCivilDay, certificationDaysUntil, selectCurrentCertificati
     verifierFactory: ({ auth: expected }) => {
       const host = document.getElementById('sensitive-document-mfa-verifier');
       if (PAL_DOCUMENT_MFA_CHALLENGE_ENABLED !== true || PAL_IS_STAGING !== true || expected !== auth || !host?.isConnected) throw Error('Protected sign-in is unavailable.');
-      return new RecaptchaVerifier(auth, host, { size: 'normal' });
+      return new RecaptchaVerifier(auth, host, { size: 'compact' });
     },
     clearCode: () => { const code = document.getElementById('sensitive-document-mfa-code'); if (code) code.value = ''; },
     publish: state => {
       const host = document.getElementById('sensitive-document-mfa-challenge');
       if (!host) return;
       host.hidden = !state.visible;
+      const credentials = document.getElementById('pal-login-credentials');
+      if (credentials) credentials.hidden = state.visible;
+      const entry = document.getElementById('pal-phone-entry');
+      if (entry) entry.hidden = !state.codeRequired;
+      const cancel = document.getElementById('sensitive-document-mfa-cancel');
+      if (cancel) cancel.hidden = ['send-uncertain','blocked','awaiting-auth','verifying'].includes(state.phase);
+      const captcha = document.getElementById('sensitive-document-mfa-verifier');
+      if (captcha) captcha.hidden = state.phase !== 'sending';
       const message = document.getElementById('sensitive-document-mfa-message'); if (message) message.textContent = state.message;
-      const send = document.getElementById('sensitive-document-mfa-send'); if (send) send.disabled = !state.canSend;
       const verify = document.getElementById('sensitive-document-mfa-verify'); if (verify) verify.disabled = !state.canVerify;
-      const code = document.getElementById('sensitive-document-mfa-code'); if (code) code.disabled = !state.codeRequired;
+      const code = document.getElementById('sensitive-document-mfa-code');
+      if (code) {
+        code.disabled = !state.codeRequired;
+        if (state.codeRequired) code.focus?.();
+      }
+      if (state.phase === 'sending') document.getElementById('pal-phone-heading')?.focus?.();
     }
   });
   function retireDocumentMfaChallenge() {
@@ -4580,7 +4615,12 @@ import { certificationCivilDay, certificationDaysUntil, selectCurrentCertificati
     void sensitiveDocumentMfaChallenge.navigationChanged();
   }
   if (PAL_DOCUMENT_MFA_CHALLENGE_ENABLED === true && PAL_IS_STAGING === true) {
-    document.getElementById('sensitive-document-mfa-send')?.addEventListener('click', () => sensitiveDocumentMfaChallenge.send());
+    document.getElementById('sensitive-document-mfa-code')?.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.repeat && sensitiveDocumentMfaChallenge.view().canVerify) {
+        event.preventDefault();
+        void sensitiveDocumentMfaChallenge.verify(event.currentTarget.value);
+      }
+    });
     document.getElementById('sensitive-document-mfa-verify')?.addEventListener('click', () => {
       const code = document.getElementById('sensitive-document-mfa-code');
       return sensitiveDocumentMfaChallenge.verify(code?.value || '');
@@ -4591,6 +4631,29 @@ import { certificationCivilDay, certificationDaysUntil, selectCurrentCertificati
     window.addEventListener('popstate', retireDocumentMfaChallenge);
   }
   // P6_MFA_CHALLENGE_HOST_END
+  // Project approvals and payroll must be qualified independently of document access.
+  const PAL_PROJECT_MFA_ENABLED = false;
+  const projectMfaVerification = createProjectMfaVerification({app:linkedHistoryApp,auth,document,
+    sdk:{multiFactor,getMultiFactorResolver,PhoneAuthProvider,PhoneMultiFactorGenerator,reload,signOut,
+      getIdTokenResult,EmailAuthProvider,reauthenticateWithCredential,RecaptchaVerifier},
+    enabled:()=>PAL_PROJECT_MFA_ENABLED === true && PAL_IS_STAGING === true});
+  window.addEventListener('pagehide',()=>projectMfaVerification.cancel());
+  window.addEventListener('popstate',()=>projectMfaVerification.cancel());
+  const employeePhoneSetup = createEmployeePhoneSetup({app:linkedHistoryApp,auth,document,
+    sdk:{multiFactor,getMultiFactorResolver,PhoneAuthProvider,PhoneMultiFactorGenerator,reload,signOut,
+      getIdTokenResult,EmailAuthProvider,reauthenticateWithCredential,RecaptchaVerifier},
+    enabled:()=>PAL_DOCUMENT_MFA_CHALLENGE_ENABLED === true && PAL_IS_STAGING === true,
+    readOwnProfile:user=>readEmployeeMfaSetupProfile({app:linkedHistoryApp,auth,user,sdk:{getIdToken},fetch:window.fetch.bind(window)})});
+  window.addEventListener('pagehide',()=>employeePhoneSetup.cancel());
+  window.addEventListener('popstate',()=>employeePhoneSetup.cancel());
+  window.openOwnPhoneSetup = async () => {
+    const user=auth.currentUser,generation=employeeCenterAuthGeneration;
+    const current=()=>auth.currentUser===user&&currentUser?.uid===user?.uid&&generation===employeeCenterAuthGeneration;
+    const result=await employeePhoneSetup.setup({current});
+    if(result==='enrolled-sign-in-required')toast('Phone setup is complete. Sign in again with your phone code.');
+    else if(result==='sign-out-unconfirmed'&&current())toast('Sign out manually before signing back in with your phone.');
+    else if(current())toast('Phone setup was not completed. Your access permissions have not changed.');
+  };
   let offlineSyncInProgress = false;
   let unsubProjects = null;
   let unsubProjectDetail = null;
@@ -5188,7 +5251,10 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   onAuthStateChanged(auth, async user => {
     retireNewHireW4Form();
     void sensitiveDocumentMfaChallenge.accountChanged();
+    projectMfaVerification.cancel();
     closeProtectedPayrollReview();
+    employeePhoneSetup.accountChanged();
+    for(const id of ['employee-phone-setup','header-phone-setup']){const button=document.getElementById(id);if(button){button.hidden=true;button.style.display='none';}}
     const authGeneration = ++employeeCenterAuthGeneration;
     clearOfficeDocumentCacheState();
     clearSensitiveVaultView();
@@ -5255,6 +5321,11 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
         return;
       }
       applyRoleUI();
+      const offerPhoneSetup=PAL_DOCUMENT_MFA_CHALLENGE_ENABLED === true && PAL_IS_STAGING === true
+        && auth.currentUser===user && user.emailVerified===true && currentUserProfile.uid===user.uid
+        && currentUserProfile.disabled===false && currentUserProfile.role==='employee' && currentUserProfile.accessLevel==='employee'
+        && currentUserProfile.admin===false && currentUserProfile.isAdmin===false && multiFactor(user).enrolledFactors.length===0;
+      for(const id of ['employee-phone-setup','header-phone-setup']){const button=document.getElementById(id);if(button){button.hidden=!offerPhoneSetup;button.style.display=offerPhoneSetup?'':'none';}}
       if (isEmployeeOnlyRole()) {
         showView('view-employee-center');
         loadMyEmployeeCenter(true);
@@ -5436,7 +5507,10 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       const result = await getMyEmployeeCenterCallable({});
       if (!current()) return;
       const received = result.data || {};
-      myEmployeeCenterData = { ...received, history: (received.history || []).filter(canUseLegacyFieldForm) };
+      const linked = received.employeeRecordsAvailable === true;
+      myEmployeeCenterData = { ...received, history: (received.history || []).filter(canUseLegacyFieldForm),
+        employeeRecordsAvailable: linked, orientation: linked ? received.orientation : null,
+        certifications: linked ? received.certifications : [] };
       myEmployeeCenterDataUid = uid;
       renderMyEmployeeCenter(myEmployeeCenterData);
       if (!current()) return;
@@ -5463,7 +5537,9 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     document.getElementById('employee-center-role-line').textContent = [profile.trade, profile.unionLocal].filter(Boolean).join(' • ') || 'Your personal safety and work records.';
     document.getElementById('employee-center-meta').innerHTML = [profile.sinceYear ? 'With PAL since ' + escapeHtml(profile.sinceYear) : '', (data.projects || []).length + ' assigned project(s)'].filter(Boolean).map(x => '<span>' + x + '</span>').join('');
     const orientation = data.orientation;
-    const orientationText = orientation ? (orientation.completed ? 'Orientation complete' : 'Orientation assigned — continue when ready') : 'No orientation is currently assigned to this email.';
+    const unavailable = 'Your employee records could not be verified. Contact PAL Office to check your account link.';
+    const orientationText = !data.employeeRecordsAvailable ? unavailable
+      : orientation ? (orientation.completed ? 'Orientation complete' : 'Orientation assigned — continue when ready') : 'No orientation is assigned to your account.';
     document.getElementById('employee-center-orientation-status').textContent = orientationText;
     const certs = data.certifications || [];
     const certList = document.getElementById('employee-center-cert-list');
@@ -5476,9 +5552,14 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       '<h3>' + heading + '</h3>' + rows.map(cert =>
         '<div class="employee-center-list-row"><div><strong>' + escapeHtml(cert.title) + '</strong><div class="helper-text">' +
         escapeHtml(cert.expirationDate ? 'Expires ' + cert.expirationDate : 'No expiration date listed') +
-        '</div></div>' + (cert.url && (!cert.reviewStatus || cert.reviewStatus === 'approved') ?
-          '<a class="btn-outline" target="_blank" rel="noopener" href="' + escapeHtml(cert.url) + '">View</a>' : '') +
-        '</div>').join('')).join('') || '<p class="helper-text">No certifications are on file yet.</p>';
+        '</div></div></div>').join('')).join('') || '<p class="helper-text">No certifications are on file yet.</p>';
+    if (!data.employeeRecordsAvailable) certList.textContent = unavailable;
+    else if (certs.length) {
+      const help = document.createElement('p');
+      help.className = 'helper-text';
+      help.textContent = 'Contact PAL Office if you need a copy of a certificate.';
+      certList.append(help);
+    }
     if (data.certificationHistoryTruncated === true) {
       const notice = document.createElement('p');
       notice.className = 'helper-text';
@@ -5494,7 +5575,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     const reusableKeys = new Set(['harness-checklist','scissor-lift-inspection','scaffold-checklist','decon-setup-checklist','ppe-inspection-checklist','respirator-checklist','demolition-safety-checklist']);
     const reusableRows = rows.filter(row => reusableKeys.has(row.formKey) && row.documentData && typeof row.documentData === 'object').slice(0, 8);
     document.getElementById('employee-center-reuse-list').innerHTML = reusableRows.length ? reusableRows.map(row => '<div class="employee-center-list-row"><div><strong>' + escapeHtml(row.formTitle || 'PAL Inspection') + ' — ' + escapeHtml(row.projectName || 'PAL Project') + '</strong><div class="helper-text">Last submitted ' + escapeHtml(row.submittedAt ? new Date(row.submittedAt).toLocaleDateString() : '') + '. The original will remain unchanged.</div></div><button class="btn-outline" type="button" onclick="startEmployeeFormReuse(\'' + escapeHtml(row.id) + '\')">Copy &amp; Review</button></div>').join('') : '<div class="loaded-stamp">No previous inspection is available yet. After you submit your first eligible inspection, it will appear here for safe copying and review.</div>';
-    document.getElementById('employee-center-attention').innerHTML = '<div class="employee-center-list-row"><strong>' + escapeHtml(orientationText) + '</strong></div><div class="employee-center-list-row"><strong>' + certs.length + ' certification(s) on file</strong></div>';
+    document.getElementById('employee-center-attention').innerHTML = '<div class="employee-center-list-row"><strong>' + escapeHtml(orientationText) + '</strong></div>'
+      + (data.employeeRecordsAvailable ? '<div class="employee-center-list-row"><strong>' + certs.length + ' certification(s) on file</strong></div>' : '');
   }
 
   window.openEmployeeOrientation = function() {
@@ -5525,12 +5607,12 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   async function loadUserProfile(user) {
     try {
       const directSnap = await getDoc(doc(db, 'users', user.uid));
-      if (directSnap.exists()) return await normalizeAccessProfile(user, { id: user.uid, ...directSnap.data() });
+      if (directSnap.exists()) return await normalizeAccessProfile(user, { ...directSnap.data(), id: user.uid });
 
       const q = query(collection(db, 'users'), where('uid', '==', user.uid), limit(1));
       const snap = await getDocs(q);
       if (!snap.empty) {
-        const legacyProfile = { id: snap.docs[0].id, ...snap.docs[0].data() };
+        const legacyProfile = { ...snap.docs[0].data(), id: snap.docs[0].id };
         return await normalizeAccessProfile(user, legacyProfile);
       }
     } catch (e) {
@@ -5581,7 +5663,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
 
   async function normalizeAccessProfile(user, profile) {
     const merged = {
-      uid: profile?.uid || user.uid,
+      // Never manufacture a matching UID for a saved profile missing its own.
+      uid: profile?.uid,
       email: profile?.email || user.email,
       name: profile?.name || user.displayName || user.email,
       role: profile?.role || 'employee',
@@ -5607,16 +5690,24 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     return profileIsEmployeeOnlyRole(profile, isOfficeRole(), isAdminRole(profile));
   }
 
-  function accessRoleLabel(profile = {}) {
-    return baseAccessRoleLabel(profile, isKnownAdminProfile(profile));
+  // The role editor must never preselect a privilege inferred from email or old flags.
+  const savedAccountRoles = ['employee', 'foreman', 'supervisor', 'office', 'admin'];
+
+  function savedAccountRole(profile) {
+    const value = profile.role === profile.accessLevel && savedAccountRoles.includes(profile.role) ? profile.role : '';
+    const legacy = value !== 'admin' && profileIsAdminRole(profile,
+      !!profile.email && PAL_ADMIN_EMAILS.includes(cleanAccessText(profile.email)));
+    const inactive = profileIsDisabledRole(profile)
+      || (Object.hasOwn(profile, 'disabled') && profile.disabled !== false)
+      || (Object.hasOwn(profile, 'status') && profile.status !== 'active')
+      || (Object.hasOwn(profile, 'accountState') && profile.accountState !== 'active');
+    const label = value === 'employee' ? 'Employee' : value ? baseAccessRoleLabel({ role: value }) : 'Review role';
+    const badge = inactive || !value ? 'disabled' : baseAccessRoleClass({ role: value });
+    return { value, label, badge, legacy, inactive };
   }
 
-  function accessRoleValue(profile = {}) {
-    return baseAccessRoleValue(profile, isKnownAdminProfile(profile));
-  }
-
-  function accessRoleClass(profile = {}) {
-    return baseAccessRoleClass(profile, isKnownAdminProfile(profile));
+  function validAccountTarget(user) {
+    return typeof user?.id === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(user.id) && user.uid === user.id;
   }
 
   function applyRoleUI() {
@@ -5625,6 +5716,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden-by-role', !office));
     document.querySelectorAll('.foreman-only').forEach(el => el.classList.toggle('hidden-by-role', office));
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hidden-by-role', !admin));
+    document.querySelectorAll('[onclick="openNewProjectModal()"]').forEach(el =>
+      el.classList.toggle('hidden-by-role', !isCurrentProjectAdmin()));
     if (!office && document.getElementById('main-activity-log')?.classList.contains('active')) {
       switchMainTab('main-projects');
     }
@@ -5743,7 +5836,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
         if (passEl) passEl.value = '';
         if (btn) { btn.disabled = false; btn.textContent = 'Sign In'; }
         loginInProgress = false;
-        return;
+        return sensitiveDocumentMfaChallenge.send();
       }
       console.warn('PAL sign-in could not be completed.');
       const code = e?.code || '';
@@ -5766,13 +5859,16 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     const password = document.getElementById('reg-password').value;
     const btn = document.getElementById('reg-btn');
     const errEl = document.getElementById('reg-error');
+    if (btn.disabled) return;
     errEl.classList.remove('show');
     if (!name || !email || !password) { showError(errEl, 'Please fill in all fields.'); return; }
     const normalizedEmail = cleanAccessText(email);
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>';
+    let registrationStage = 'account';
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
+      registrationStage = 'display-name';
       await updateProfile(cred.user, { displayName: name });
       const profilePayload = PAL_IS_STAGING
         ? {
@@ -5799,20 +5895,51 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
             email: normalizedEmail || email,
             createdAt: serverTimestamp()
           };
+      registrationStage = 'profile';
       await setDoc(doc(db, 'users', cred.user.uid), profilePayload);
       try {
         await sendEmailVerification(cred.user);
         verificationResendAvailableAt = Date.now() + 60000;
         showVerificationPending(cred.user, 'Account created. Check your email to verify it before PAL access can continue.');
       } catch (verificationError) {
-        console.warn('Account created but verification email was not sent', verificationError?.code || 'verification-send-failed');
+        console.warn('Account created but verification email was not confirmed sent');
         showVerificationPending(cred.user, 'Your PAL account was created, but the verification email was not sent. Use “Resend Verification Email” or sign out and try again later.');
       }
     } catch(e) {
-      showError(errEl, friendlyError(e.code));
-      btn.disabled = false;
+      showError(errEl, registrationFailureMessage(e, registrationStage));
+      btn.disabled = registrationStage !== 'account';
       btn.textContent = 'Create Account';
+    } finally {
+      document.getElementById('reg-password').value = '';
     }
+  }
+
+  function registrationFailureMessage(error, stage) {
+    // Only fixed messages/codes reach the page. Never show exception text,
+    // provider bodies, credential fields or arbitrary error-code strings.
+    const messages = {
+      'auth/invalid-email': 'Check the email address.',
+      'auth/email-already-in-use': 'An account with this email already exists. Use Sign in.',
+      'auth/weak-password': 'Choose a stronger password that meets the account requirements.',
+      'auth/password-does-not-meet-requirements': 'Choose a password that meets the account requirements.',
+      'auth/operation-not-allowed': 'Account registration is not available. Contact your PAL administrator.',
+      'auth/admin-restricted-operation': 'An administrator must arrange account registration.',
+      'auth/invalid-api-key': 'The app authentication configuration needs administrator review.',
+      'auth/app-not-authorized': 'This app is not authorized for account registration. Contact your PAL administrator.',
+      'auth/unauthorized-domain': 'This website is not authorized for account registration. Contact your PAL administrator.',
+      'auth/too-many-requests': 'Registration attempts are temporarily limited. Please wait before trying again.',
+      'auth/network-request-failed': 'The account result could not be confirmed. Check with your PAL administrator before registering again.',
+      'auth/timeout': 'The account result could not be confirmed. Check with your PAL administrator before registering again.',
+      'auth/internal-error': 'Account registration could not be completed. Contact your PAL administrator.',
+      'permission-denied': 'Account setup was denied. Contact your PAL administrator.',
+      'unavailable': 'Account setup could not be confirmed. Contact your PAL administrator.'
+    };
+    const code = typeof error?.code === 'string' && Object.hasOwn(messages, error.code) ? error.code : 'unknown';
+    const step = ['account', 'display-name', 'profile'].includes(stage) ? stage : 'unknown';
+    const message = step === 'display-name' || step === 'profile'
+      ? 'Your sign-in account was created, but PAL profile setup did not finish. Do not register again. Contact your PAL administrator to finish setup.'
+      : messages[code] || 'The account result could not be confirmed. Contact your PAL administrator before registering again.';
+    return `${message} Reference: registration/${step}/${code}.`;
   }
 
   async function doLogout() {
@@ -5850,23 +5977,16 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     ].filter(Boolean).join(' ').toLowerCase();
   }
 
+  function isCurrentProjectAdmin() {
+    return !!currentUser?.uid && currentUser.uid === auth.currentUser?.uid
+      && canApproveProjectAccess(auth.currentUser, currentUserProfile);
+  }
+
   function canUserAccessProject(project) {
-    if (!project || !currentUser) return false;
-    if (isDisabledRole()) return false;
-    if (isOfficeRole()) return true;
-    const foremen = Array.isArray(project.foremen) ? project.foremen : [];
-    const email = (currentUser.email || '').toLowerCase();
-    const memberUids = Array.isArray(project.memberUids) ? project.memberUids : [];
-    const memberEmails = Array.isArray(project.memberEmails) ? project.memberEmails.map(cleanAccessText) : [];
-    const foremanUids = Array.isArray(project.foremanUids) ? project.foremanUids : [];
-    const foremanEmails = Array.isArray(project.foremanEmails) ? project.foremanEmails.map(cleanAccessText) : [];
-    return project.createdBy === currentUser.uid
-      || memberUids.includes(currentUser.uid)
-      || memberEmails.includes(email)
-      || foremanUids.includes(currentUser.uid)
-      || foremanEmails.includes(email)
-      || foremen.some(f => f.uid && f.uid === currentUser.uid)
-      || foremen.some(f => (f.email || '').toLowerCase() === email);
+    return !!currentUser?.uid && currentUser.uid === auth.currentUser?.uid && auth.currentUser.emailVerified === true
+      && (isCurrentProjectAdmin() || project?.accessPolicyVersion === 'admin-approved-v1'
+        && project.status === 'active' && Array.isArray(project.approvedMemberUids)
+        && project.approvedMemberUids.includes(currentUser.uid));
   }
 
   function uniqueCleanList(values = []) {
@@ -6004,8 +6124,13 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     const list = document.getElementById('projects-list');
     if (list) list.innerHTML = '<p style="color:var(--muted);padding:20px 0;text-align:center;">Loading projects...</p>';
     if (unsubProjects) unsubProjects();
+    const uid = currentUser?.uid, generation = employeeCenterAuthGeneration;
+    const current = () => !!uid && uid === auth.currentUser?.uid && uid === currentUser?.uid
+      && auth.currentUser.emailVerified === true && generation === employeeCenterAuthGeneration;
+    if (!current()) { allProjects = []; return; }
 
     const applyLoadedProjects = docs => {
+      if (!current()) return;
       const filtered = docs.filter(p => canUserAccessProject(p));
       allProjects = filtered;
       refreshTicketProjectOptions();
@@ -6042,61 +6167,31 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     };
 
     const handleProjectLoadError = err => {
+      if (!current()) return;
       console.error('Project load failed:', err);
       if (list) list.innerHTML = '<p style="color:var(--red);padding:20px 0;text-align:center;">Could not load projects. Check account access or Firebase permissions.</p>';
       toast('Could not load projects.');
     };
 
-    if (isOfficeRole()) {
+    if (isCurrentProjectAdmin()) {
       const q = query(collection(db, 'projects'), orderBy('createdAt', 'desc'));
       unsubProjects = onSnapshot(q, snap => {
         const docs = [];
-        snap.forEach(docSnap => docs.push({ id: docSnap.id, ...docSnap.data() }));
-        docs.forEach(project => backfillProjectAccessFields(project));
+        snap.forEach(docSnap => docs.push({ ...docSnap.data(), id: docSnap.id }));
+        // Existing membership is historical; only explicit Admin approval grants access.
         applyLoadedProjects(docs);
       }, handleProjectLoadError);
       return;
     }
 
-    const userEmail = cleanAccessText(currentUser?.email || '');
-    const userId = currentUser?.uid || '';
-    const projectMap = new Map();
-    let uidLoaded = !userId;
-    let emailLoaded = !userEmail;
-
-    const pushSnapshot = (snap, source) => {
-      snap.forEach(docSnap => projectMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
-      if (source === 'uid') uidLoaded = true;
-      if (source === 'email') emailLoaded = true;
-      if (!uidLoaded || !emailLoaded) return;
-      const docs = [...projectMap.values()].sort((a, b) => {
-        const aTime = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.parse(a.createdAt || '') || 0;
-        const bTime = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.parse(b.createdAt || '') || 0;
-        return bTime - aTime;
-      });
-      applyLoadedProjects(docs);
-    };
-
-    const unsubscribers = [];
-    if (userId) {
-      unsubscribers.push(onSnapshot(
-        query(collection(db, 'projects'), where('memberUids', 'array-contains', userId)),
-        snap => pushSnapshot(snap, 'uid'),
-        handleProjectLoadError
-      ));
-    }
-    if (userEmail) {
-      unsubscribers.push(onSnapshot(
-        query(collection(db, 'projects'), where('memberEmails', 'array-contains', userEmail)),
-        snap => pushSnapshot(snap, 'email'),
-        handleProjectLoadError
-      ));
-    }
-    unsubProjects = () => unsubscribers.forEach(unsub => unsub && unsub());
-    if (!unsubscribers.length) applyLoadedProjects([]);
+    unsubProjects = onSnapshot(query(collection(db, 'projects'),
+      where('accessPolicyVersion', '==', 'admin-approved-v1'),
+      where('status', '==', 'active'), where('approvedMemberUids', 'array-contains', uid)),
+      snap => applyLoadedProjects(snap.docs.map(row => ({ ...row.data(), id: row.id }))), handleProjectLoadError);
   }
 
   async function saveNewProject() {
+    if (!isCurrentProjectAdmin()) return toast('Only a verified Admin can create a project.');
     if (!requireCloudConnection('create a project')) return;
     const name = document.getElementById('np-name').value.trim();
     if (!name) { toast('Project name is required'); return; }
@@ -6182,6 +6277,22 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       status: data.status || 'active'
     }));
     document.getElementById('detail-project-name').textContent = data.name;
+    const accessButton = document.getElementById('project-access-admin-button');
+    const payrollButton = document.getElementById('project-payroll-read-button');
+    if (accessButton) { accessButton.hidden = true; accessButton.onclick = () => openCurrentProjectAccess(); }
+    if (payrollButton) { payrollButton.hidden = true; payrollButton.onclick = () => openCurrentProjectPayroll(); }
+    const updateActions = () => {
+      if (accessButton) accessButton.hidden = !canApproveProjectAccess(auth.currentUser, currentUserProfile);
+      if (payrollButton) payrollButton.hidden = !canViewProjectPayroll(currentProject, uid);
+    };
+    const leaveUnavailable = () => {
+      if (!current()) return;
+      if (accessButton) accessButton.hidden = true;
+      if (payrollButton) payrollButton.hidden = true;
+      currentProjectFieldForms = []; currentProjectDocs = []; currentProjectPhotos = []; currentProjectReports = [];
+      backToProjects();
+      toast('Project access is unavailable. Returning to Projects.');
+    };
     document.getElementById('detail-project-meta').innerHTML = `
       ${data.jobNumber ? `<span>Job ${esc(data.jobNumber)}</span>` : ''}
       ${data.location ? `<span>${esc(data.location)}</span>` : ''}
@@ -6198,24 +6309,27 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     closeProjectSectionWindow(false);
     try { await refreshProjectDetail(id, current); }
     catch (error) {
-      if (current()) toast('The project could not be loaded. Refresh and try again.');
+      if (current()) {
+        backToProjects();
+        toast('The project could not be loaded. Refresh and try again.');
+      }
       return;
     }
-    if (!current() || !canUserAccessProject(currentProject)) return;
+    if (!current()) return;
+    if (!canUserAccessProject(currentProject)) return leaveUnavailable();
+    updateActions();
     let snapshotGeneration = 0;
     const unsubscribe = onSnapshot(doc(db, 'projects', id), async snap => {
       const snapshot = ++snapshotGeneration;
-      if (!current() || !snap.exists()) return;
+      if (!current()) return;
+      if (!snap.exists()) return leaveUnavailable();
       const projectData = snap.data();
-      if (!canUserAccessProject(projectData)) {
-        toast('Project access changed. Returning to Projects.');
-        backToProjects();
-        return;
-      }
+      if (!canUserAccessProject(projectData)) return leaveUnavailable();
       const snapshotCurrent = () => current() && snapshotGeneration === snapshot && canUserAccessProject(projectData);
       if (!snapshotCurrent()) return;
       currentProjectDoc = projectData;
-      currentProject = { id, ...projectData };
+      currentProject = { ...projectData, id };
+      updateActions();
       const notesEl = document.getElementById('detail-project-notes');
       if (notesEl && document.activeElement !== notesEl) notesEl.value = currentProject.notes || '';
       updateProjectSummary(projectData);
@@ -6242,7 +6356,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       } catch (error) {
         if (snapshotCurrent()) console.warn('Project follow-up could not complete.');
       }
-    });
+    }, leaveUnavailable);
     if (!current()) { unsubscribe(); return; }
     unsubProjectDetail = unsubscribe;
   }
@@ -6296,7 +6410,12 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       && projectNavigationGeneration === generation && currentProject?.id === projectId);
     if (!current()) return;
     const snap = await getDoc(doc(db, 'projects', projectId));
-    if (!current() || !snap.exists()) return;
+    if (!current()) return;
+    if (!snap.exists()) {
+      backToProjects();
+      toast('The project is no longer available.');
+      return;
+    }
     const projectData = snap.data();
     if (!canUserAccessProject(projectData)) {
       toast('You do not have access to that project.');
@@ -6305,6 +6424,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     }
     if (!current()) return;
     currentProjectDoc = projectData;
+    currentProject = { ...projectData, id: projectId };
     updateProjectSummary(projectData);
     const allowed = () => current() && canUserAccessProject(projectData);
     if (!allowed()) return;
@@ -7135,7 +7255,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       }
       report.photoCount = photoRecords.length;
       if (!current()) return;
-      const reportRef = await addDoc(collection(db, 'projects', project.id, 'reports'), report);
+      const reportRef = await protectedRecords.save(project.id, 'reports', report);
       if (!current()) return;
 
       if (photoRecords.length) {
@@ -8981,10 +9101,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       if (editId && editProjectId) {
         const actorUid = currentUser?.uid, authGeneration = employeeCenterAuthGeneration;
         if (!actorUid || auth.currentUser?.uid !== actorUid) return;
-        await updateDoc(doc(db, 'projects', editProjectId, 'fieldForms', editId), {
-          documentData: payload.documentData, updatedAt: serverTimestamp(),
-          updatedBy: actorUid, updatedByName: currentUser?.displayName || currentUser?.email || ''
-        });
+        await protectedRecords.save(editProjectId, 'fieldForms', { documentData: payload.documentData }, editId);
         if (employeeCenterAuthGeneration !== authGeneration || currentUser?.uid !== actorUid || auth.currentUser?.uid !== actorUid
           || !fieldWorkflowWriteAllowed(PAL_FIELD_WORKFLOW_DELIVERY_MODE,'legacy')
           || editingFieldFormId !== editId || editingFieldFormProjectId !== editProjectId || (btn && btn.palManualSaveOwner !== owner)) return;
@@ -9673,7 +9790,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     const btn = document.getElementById('save-jha-project-btn');
     try {
       if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-      await addDoc(collection(db, 'projects', project.id, 'fieldForms'), {
+      await protectedRecords.save(project.id, 'fieldForms', {
         formKey: 'jha-fireproofing',
         formTitle: data.templateTitle || 'PAL Fireproofing JHA',
         projectId: project.id,
@@ -9752,7 +9869,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       if (!fieldWorkflowWriteAllowed(PAL_FIELD_WORKFLOW_DELIVERY_MODE,'legacy')) return;
       const url = await getDownloadURL(storageRef);
       if (!fieldWorkflowWriteAllowed(PAL_FIELD_WORKFLOW_DELIVERY_MODE,'legacy')) return;
-      const formRef = await addDoc(collection(db, 'projects', project.id, 'fieldForms'), {
+      const formRef = await protectedRecords.save(project.id, 'fieldForms', {
         formKey: 'jha-uploaded',
         formTitle: title,
         projectId: project.id,
@@ -10249,20 +10366,14 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     if (!current()) return;
     const list = document.getElementById('reports-list');
     try {
-      const q = query(collection(db, 'projects', projectId, 'reports'), orderBy('submittedAt', 'desc'));
-      const snap = await getDocs(q);
+      const rows = await protectedRecords.list(projectId, 'reports');
       if (!current()) return;
-      const rows = [];
-      snap.forEach(docSnap => rows.push({ id: docSnap.id, ...docSnap.data() }));
       if (!current()) return;
       currentProjectReports = rows;
       document.getElementById('summary-reports').textContent = rows.length;
       renderDailyReportDashboard(rows);
       if (!current()) return;
-      const projectRef = doc(db, 'projects', projectId);
-      if ((currentProjectDoc?.reportCount || 0) !== rows.length) {
-        updateDoc(projectRef, { reportCount: rows.length }).catch(() => {});
-      }
+      // Summary count is a view of the authorized records, never client authority.
       if (current()) renderProjectReportsList();
     } catch (error) {
       if (!current()) return;
@@ -10394,11 +10505,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     if (!list || !projectId || !current()) return;
     list.innerHTML = '<p style="color:var(--muted);font-size:14px;">Loading submitted field forms...</p>';
     try {
-      const q = query(collection(db, 'projects', projectId, 'fieldForms'), orderBy('submittedAt', 'desc'));
-      const snap = await getDocs(q);
+      const rows = await protectedRecords.list(projectId, 'fieldForms');
       if (!current()) return;
-      const rows = [];
-      snap.forEach(docSnap => rows.push({ ...docSnap.data(), id: docSnap.id }));
       const forms = rows.filter(canUseLegacyFieldForm).map(row => ({
         ...row,
         submittedAt: row.submittedAt?.toDate ? row.submittedAt.toDate().toISOString() : row.submittedAt
@@ -10742,7 +10850,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     document.getElementById('modal-report-detail').classList.add('open');
   }
 
-  function editFieldFormDailySafety(formId) {
+  async function editFieldFormDailySafety(formId) {
     const list = document.getElementById('field-forms-list');
     const rows = JSON.parse(list?.dataset.fieldFormMap || '[]');
     const form = rows.find(r => r.id === formId && canUseLegacyFieldForm(r));
@@ -10751,7 +10859,18 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       return toast('This document is not editable yet.');
     }
     const data = form.documentData || {};
-    if (dailySafetyRequiresRevision(form.documentData)) return toast(DAILY_SAFETY_REVISION_REQUIRED);
+    if (form.locked || dailySafetyRequiresRevision(form.documentData)) {
+      const reason = prompt('This original is protected. Enter a reason to create a separate unsigned correction:');
+      if (!reason) return;
+      const projectId = form.projectId || currentProject?.id, uid = currentUser?.uid;
+      try {
+        const result = await protectedRecords.revise(projectId, 'fieldForms', form.id, form.recordVersion || 0, form.baseFingerprint, reason);
+        if (currentUser?.uid !== uid || currentProject?.id !== projectId) return;
+        await loadProjectFieldForms(projectId);
+        if (currentUser?.uid === uid && currentProject?.id === projectId) return editFieldFormDailySafety(result.id);
+      } catch (error) { toast(error.message || 'Correction could not be confirmed.'); }
+      return;
+    }
     editingFieldFormProjectId = form.projectId || currentProject?.id || '';
     editingFieldFormId = form.id;
     closeModal('modal-report-detail');
@@ -10819,57 +10938,38 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   }
 
   async function addForeman() {
-    const input = document.getElementById('add-foreman-email');
-    const email = String(input?.value || '').trim().toLowerCase();
-    if (!email) { toast('Enter an email address'); return; }
-    if (!currentProject?.id) { toast('Open a project first.'); return; }
+    if (!canApproveProjectAccess(auth.currentUser, currentUserProfile)) return toast('Ask an administrator to approve project access.');
+    return openCurrentProjectAccess();
+  }
+  async function openCurrentProjectPayroll() {
+    const projectId = currentProject?.id, uid = currentUser?.uid, generation = employeeCenterAuthGeneration;
+    const navigation = projectNavigationGeneration, version = currentProject?.accessVersion;
+    const current = () => !!uid && !!projectId && currentUser?.uid === uid && auth.currentUser?.uid === uid && generation === employeeCenterAuthGeneration
+      && navigation === projectNavigationGeneration && currentProject?.id === projectId && currentProject.accessVersion === version
+      && canViewProjectPayroll(currentProject, uid);
+    if (!current()) return;
+    if (!await projectMfaVerification.verify({current,purpose:'opening protected payroll'}) || !current()) return;
+    return openProjectPayrollPanel({ document, projectName: currentProject.name || "", current,
+      load: () => protectedRecords.list(projectId, 'fieldForms', true) });
+  }
 
-    let matchedUser = null;
+  async function openCurrentProjectAccess() {
+    const projectId = currentProject?.id, uid = currentUser?.uid, generation = employeeCenterAuthGeneration;
+    const navigation = projectNavigationGeneration;
+    const current = () => !!uid && !!projectId && currentUser?.uid === uid && auth.currentUser?.uid === uid
+      && generation === employeeCenterAuthGeneration && navigation === projectNavigationGeneration
+      && currentProject?.id === projectId && canApproveProjectAccess(auth.currentUser, currentUserProfile);
+    if (!current()) return;
     try {
-      const userSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email), limit(1)));
-      if (!userSnap.empty) matchedUser = { id: userSnap.docs[0].id, ...userSnap.docs[0].data() };
-    } catch (e) {
-      console.warn('Could not look up foreman user profile', e);
-    }
-
-    const foremanRecord = {
-      email,
-      uid: matchedUser?.uid || matchedUser?.id || '',
-      name: matchedUser?.name || email.split('@')[0],
-      role: 'foreman',
-      addedAt: new Date().toISOString(),
-      addedBy: currentUser?.email || ''
-    };
-
-    try {
-      await updateDoc(doc(db, 'projects', currentProject.id), {
-        foremen: arrayUnion(foremanRecord),
-        ...(foremanRecord.uid ? { foremanUids: arrayUnion(foremanRecord.uid), memberUids: arrayUnion(foremanRecord.uid) } : {}),
-        foremanEmails: arrayUnion(email),
-        memberEmails: arrayUnion(email),
-        accessUpdatedAt: serverTimestamp(),
-        accessUpdatedBy: currentUser?.uid || ''
-      });
-
-      const snap = await getDoc(doc(db, 'projects', currentProject.id));
-      if (snap.exists()) {
-        currentProjectDoc = snap.data();
-        currentProject = { id: currentProject.id, ...snap.data() };
-        loadProjectForemen(currentProjectDoc);
-      }
-
-      if (input) input.value = '';
-      toast(`${email} added as foreman.`);
-      await logAuditEvent('project.access.foreman_added', {
-        projectId: currentProject.id,
-        projectName: currentProject.name || '',
-        targetEmail: email,
-        targetUid: foremanRecord.uid || ''
-      });
-    } catch(e) {
-      console.error('Add foreman failed:', e);
-      toast('Could not add foreman: ' + e.message);
-    }
+      if (!await projectMfaVerification.verify({current,purpose:'reviewing project access'}) || !current()) return;
+      const [users, snapshot] = await Promise.all([getDocs(collection(db, 'users')), getDoc(doc(db, 'projects', projectId))]);
+      if (!current() || !snapshot.exists()) return;
+      await openProjectAccessPanel({ document, project: { ...snapshot.data(), id: projectId },
+        users: users.docs.map(row => ({ ...row.data(), id: row.id })), current,
+        verifyIdentity: context => projectMfaVerification.verify({current:context,purpose:'saving project access'}),
+        approve: (targetUid, permissions, version, reason) => protectedRecords.approveAccess(projectId, targetUid, permissions, version, reason),
+        refresh: async () => { if (current()) loadProjects(); } });
+    } catch { if (current()) toast('Project access could not be loaded.'); }
   }
 
   async function loadUserAccessPanel(force = false) {
@@ -10879,7 +10979,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     try {
       const snap = await getDocs(collection(db, 'users'));
       const grantSnap = await getDocs(collection(db, 'userAccessGrants'));
-      allUserProfiles = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      allUserProfiles = snap.docs.map(d => ({ ...d.data(), id: d.id }))
         .sort((a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || '')));
       allEmailAccessGrants = grantSnap.docs.map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
@@ -10898,30 +10998,29 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     if (!list) return;
     const q = cleanAccessText(document.getElementById('user-access-search')?.value || '');
     const users = allUserProfiles.filter(user => {
-      const text = [user.name, user.email, user.role, user.accessLevel, accessRoleLabel(user)].filter(Boolean).join(' ').toLowerCase();
+      const text = [user.name, user.email, user.role, user.accessLevel, savedAccountRole(user).label].filter(Boolean).join(' ').toLowerCase();
       return !q || text.includes(q);
     });
     const userEmails = new Set(allUserProfiles.map(u => cleanAccessText(u.email)).filter(Boolean));
     const grants = allEmailAccessGrants.filter(grant => {
-      const text = [grant.email, grant.role, grant.accessLevel, accessRoleLabel(grant), 'pending pre authorized'].filter(Boolean).join(' ').toLowerCase();
+      const text = [grant.email, grant.role, grant.accessLevel, 'historical saved email'].filter(Boolean).join(' ').toLowerCase();
       return !userEmails.has(cleanAccessText(grant.email)) && (!q || text.includes(q));
     });
     if (!users.length && !grants.length) {
-      list.innerHTML = `<div class="empty-state"><div class="icon">Access</div><h3>No accounts found</h3><p>${q ? 'No accounts or saved emails match that search.' : 'Accounts and pre-authorized emails will appear here.'}</p></div>`;
+      list.innerHTML = `<div class="empty-state"><div class="icon">Access</div><h3>No accounts found</h3><p>${q ? 'No accounts or saved emails match that search.' : 'Accounts and historical email records will appear here.'}</p></div>`;
       return;
     }
     const grantRows = grants.map(grant => {
-      const safeId = esc(grant.id || accessGrantIdForEmail(grant.email));
-      const value = accessRoleValue(grant);
+      const recorded = grant.role || grant.accessLevel;
       return `<div class="access-row">
         <div class="access-person">
           <h4>${esc(grant.email || 'Saved Email')}</h4>
-          <p>Pre-authorized email - account not created yet.</p>
+          <p>Historical email record</p>
           <p>Saved by: ${esc(grant.createdByName || grant.createdBy || '-')}</p>
         </div>
         <div>
-          <div class="access-role-badge ${accessRoleClass(grant)}">${accessRoleLabel(grant)}</div>
-          <div class="helper-text" style="margin-top:6px;">Applies when this email signs up.</div>
+          <div class="access-role-badge disabled">${esc(recorded || 'No saved role')}</div>
+          <div class="helper-text" style="margin-top:6px;">No access is granted at sign-up.</div>
         </div>
         <div>
           <div class="helper-text">Historical record — read only</div>
@@ -10929,9 +11028,11 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       </div>`;
     });
     const userRows = users.map(user => {
-      const value = accessRoleValue(user);
-      const safeId = esc(user.id || user.uid || '');
-      const isSelf = (user.uid && currentUser?.uid === user.uid) || user.id === currentUser?.uid;
+      const { value, label, badge, legacy, inactive } = savedAccountRole(user);
+      const validTarget = validAccountTarget(user);
+      const safeId = validTarget ? user.id : '';
+      const isSelf = user.uid === currentUser?.uid || user.id === currentUser?.uid;
+      const roleLocked = isSelf || inactive || !validTarget;
       return `<div class="access-row">
         <div class="access-person">
           <h4>${esc(user.name || user.email || 'Unnamed Account')}</h4>
@@ -10939,20 +11040,24 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
           <p>Account ID: ${esc(user.uid || user.id || '-')}</p>
         </div>
         <div>
-          <div class="access-role-badge ${accessRoleClass(user)}">${accessRoleLabel(user)}</div>
-          ${isSelf ? '<div class="helper-text" style="margin-top:6px;">This is your current admin account.</div>' : ''}
+          <div class="access-role-badge ${badge}">${label}</div>
+          ${inactive ? '<div class="helper-text">Account inactive or change pending</div>' : ''}
+          ${legacy ? '<div class="helper-text">Legacy Admin access may apply. Project approvals require a saved Admin role.</div>' : ''}
+          ${isSelf ? '<div class="helper-text">Your account</div>' : ''}
         </div>
         <div>
-          <select class="inline-select" id="access-role-${safeId}" ${isSelf ? 'disabled' : ''}>
+          ${!validTarget ? '<div class="helper-text">Account identity needs review.</div>' : `
+          <select class="inline-select" id="access-role-${safeId}" ${roleLocked ? 'disabled' : ''}>
+            ${!value ? '<option value="" selected disabled>Choose a role</option>' : ''}
             <option value="employee" ${value === 'employee' ? 'selected' : ''}>Employee / Intake Only</option>
             <option value="foreman" ${value === 'foreman' ? 'selected' : ''}>Foreman</option>
             <option value="supervisor" ${value === 'supervisor' ? 'selected' : ''}>Supervisor</option>
             <option value="office" ${value === 'office' ? 'selected' : ''}>Office</option>
             <option value="admin" ${value === 'admin' ? 'selected' : ''}>Admin</option>
           </select>
-          <button class="btn-sm" type="button" ${isSelf ? 'disabled' : ''} onclick="saveUserAccessRole('${safeId}')">Save Role</button>
+          <button class="btn-sm" type="button" ${roleLocked ? 'disabled' : ''} onclick="saveUserAccessRole('${safeId}')">Save Role</button>
           <button class="btn-sm" type="button" ${isSelf ? 'disabled' : ''} onclick="${user.disabled === true ? 'reenableUserAccess' : 'disableUserAccess'}('${safeId}')">${user.disabled === true ? 'Re-enable' : 'Disable'}</button>
-          <button class="btn-sm" type="button" ${isSelf ? 'disabled' : ''} onclick="resumePendingUserAccess('${safeId}')">Resume Pending</button>
+          <button class="btn-sm" type="button" ${isSelf ? 'disabled' : ''} onclick="resumePendingUserAccess('${safeId}')">Resume Pending</button>`}
         </div>
       </div>`;
     });
@@ -11210,7 +11315,10 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
     if (!userId) return;
     const user = allUserProfiles.find(u => u.id === userId);
     if (!user) return toast('User account not found.');
-    const selected = document.getElementById(`access-role-${userId}`)?.value || 'employee';
+    if (!validAccountTarget(user) || !currentUser?.uid || currentUser.uid === user.id) return toast('Only another Admin can change this account.');
+    if (savedAccountRole(user).inactive) return toast('Resolve the account status before changing its role.');
+    const selected = document.getElementById(`access-role-${userId}`)?.value;
+    if (!savedAccountRoles.includes(selected)) return toast('Choose a role before saving.');
     const reason = prompt('Why is this PAL access change needed?');
     if (!reason || reason.trim().length < 5) return toast('Enter a short reason for the access change.');
     const requestKey = `${user.uid || userId}|assign-role|${selected}|${reason.trim().replace(/\s+/g, ' ')}`;
@@ -11230,7 +11338,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   async function changeUserAccountState(userId, action) {
     if (!isAdminRole() || !userId || currentUser?.uid === userId) return toast('Only another Admin can change this account.');
     const user = allUserProfiles.find(u => u.id === userId);
-    if (!user) return toast('User account not found.');
+    if (!validAccountTarget(user)) return toast('Account identity needs review.');
     const reason = prompt(`Why should this PAL account be ${action === 'disable' ? 'disabled' : 're-enabled'}?`);
     if (!reason || reason.trim().length < 5) return toast('Enter a short reason for this account change.');
     const callable = action === 'disable' ? disableUserAccountV1Callable : reenableUserAccountV1Callable;
@@ -12031,7 +12139,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       if (!current()) return;
       const employeeId = employeeRef.id;
       if (projectId && employeeEmail) {
-        await updateDoc(doc(db, 'projects', projectId), { memberEmails: arrayUnion(employeeEmail) });
+        // Project access is approved separately by an administrator.
         if (!current()) return;
       }
       await logAuditEvent('employee.created', {
@@ -12074,9 +12182,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
       });
       if (!current()) return;
       if (employeeEmail) {
-        await updateDoc(doc(db, 'projects', projectId), {
-          memberEmails: assign ? arrayUnion(employeeEmail) : arrayRemove(employeeEmail)
-        });
+        // Scheduling assignment does not add or remove account permissions.
         if (!current()) return;
       }
       await logAuditEvent(assign ? 'employee.assigned_to_project' : 'employee.removed_from_project', {
@@ -12850,7 +12956,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
 
 
   function applyTicketPricingLock() {
-    const office = isOfficeRole();
+    const projectId = editingTicketProjectId || document.getElementById('ticket-project-select')?.value;
+    const office = allProjects.find(p => p.id === projectId)?.approvedAccess?.[currentUser?.uid]?.permissions?.includes('ticketPricing') === true;
     const note = document.getElementById('ticket-pricing-lock-note');
     if (note) {
       note.textContent = office
@@ -13100,35 +13207,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
         updatedAt:new Date().toISOString()
       };
 
-      if (!editingTicketId) {
-        ticket.createdBy=currentUser.uid;
-        ticket.createdByName=currentUser.displayName||currentUser.email;
-        ticket.createdAt=new Date().toISOString();
-        await updateDoc(doc(db,'projects',projectId),{extraTickets:arrayUnion(ticket)});
-        await logAuditEvent('ticket.created', {
-          projectId,
-          projectName: project?.name || ticket.projectName || '',
-          ticketId: ticket.id,
-          ticketNo: ticket.ticketNo || '',
-          grandTotal: ticket.grandTotal || 0
-        });
-        toast('Extra work ticket submitted');
-      } else {
-        const freshSnap = await getDoc(doc(db,'projects',projectId));
-        const freshData = freshSnap.exists() ? freshSnap.data() : {};
-        const currentTickets = Array.isArray(freshData.extraTickets) ? freshData.extraTickets : [];
-        const updatedTickets = currentTickets.map(t => t.id === editingTicketId ? ticket : t);
-        if (!updatedTickets.some(t => t.id === editingTicketId)) updatedTickets.push(ticket);
-        await updateDoc(doc(db,'projects',projectId),{extraTickets:updatedTickets});
-        await logAuditEvent('ticket.updated', {
-          projectId,
-          projectName: project?.name || ticket.projectName || '',
-          ticketId: ticket.id,
-          ticketNo: ticket.ticketNo || '',
-          grandTotal: ticket.grandTotal || 0
-        });
-        toast('Ticket updated');
-      }
+      await protectedRecords.save(projectId, 'tickets', ticket, ticket.id, existing.recordVersion || 0);
+      toast(editingTicketId ? 'Ticket updated' : 'Extra work ticket submitted');
 
       editingTicketProjectId=null; editingTicketId=null; editingTicketOriginal=null;
       const ps = document.getElementById('ticket-project-select'); if (ps) ps.disabled = false;
@@ -13137,7 +13217,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
         const freshSnap = await getDoc(doc(db, 'projects', projectId));
         if (freshSnap.exists()) {
           currentProjectDoc = freshSnap.data();
-          currentProject = { id: projectId, ...currentProjectDoc };
+          currentProject = { ...currentProjectDoc, id: projectId };
           updateProjectSummary(currentProjectDoc);
         }
       }
@@ -13162,48 +13242,17 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   function downloadTicketDetail(){ if(!selectedTicket){toast('Open a ticket first.');return;} downloadHtmlDocument(ticketFileName(selectedTicket, 'ticket'), ticketDocumentHTML(selectedTicket, false), 'Ticket saved to files.'); }
 
   async function syncSignedTicketRequestsForProject(projectId, projectData = null) {
-    if (!projectId || !currentUser) return;
-    const data = projectData || currentProjectDoc || {};
-    const tickets = Array.isArray(data.extraTickets) ? data.extraTickets : [];
-    const ticketsWithLinks = tickets.filter(t => t.id && t.gcSignatureToken);
-    if (!ticketsWithLinks.length) return;
-
-    let changed = false;
-    const updatedTickets = [...tickets];
-    for (const ticket of ticketsWithLinks) {
-      try {
-        const snap = await getDoc(doc(db, 'publicTicketSignatures', ticket.gcSignatureToken));
-        if (!snap.exists()) continue;
-        const request = snap.data() || {};
-        if (request.status !== 'Signed' || request.projectId !== projectId || request.ticketId !== ticket.id) continue;
-        const index = updatedTickets.findIndex(t => t.id === ticket.id);
-        if (index < 0) continue;
-        const signedTicket = publicTicketSignedView(request, updatedTickets[index]);
-        const signedAt = signedTicket.contractorSignedAt || '';
-        if (!signedAt || updatedTickets[index].contractorSignedAt === signedAt) continue;
-        updatedTickets[index] = {
-          ...signedTicket,
-          id: ticket.id,
-          gcSignatureToken: ticket.gcSignatureToken,
-          gcSignatureStatus: 'Signed',
-          gcSignatureSyncedAt: new Date().toISOString()
-        };
-        changed = true;
-      } catch (e) {
-        console.warn('Could not sync GC signature request', ticket.id, e);
+    const uid = currentUser?.uid;
+    const tickets = (projectData || currentProjectDoc || {}).extraTickets || [];
+    for (const ticket of tickets) {
+      if (!uid || currentUser?.uid !== uid || auth.currentUser?.uid !== uid) return;
+      if (!ticket.gcSignatureToken || ticket.gcSignatureSecurityVersion !== 1 || ticket.contractorSignature) continue;
+      const snap = await getDoc(doc(db, 'publicTicketSignatures', ticket.gcSignatureToken));
+      if (currentUser?.uid !== uid || auth.currentUser?.uid !== uid) return;
+      if (snap.exists() && snap.data().status === 'Signed' && snap.data().securityVersion === 1) {
+        await protectedRecords.signature(projectId, 'ticket', ticket.id, 'apply', ticket.recordVersion || 0, ticket.gcSignatureToken);
       }
     }
-
-    if (!changed) return;
-    await updateDoc(doc(db, 'projects', projectId), {
-      extraTickets: updatedTickets,
-      updatedAt: new Date().toISOString()
-    });
-    await logAuditEvent('ticket.gc_signature.synced', {
-      projectId,
-      projectName: data.name || '',
-      signedTicketCount: updatedTickets.filter(t => t.gcSignatureStatus === 'Signed').length
-    });
   }
 
   function getSafetySignatureLink(projectId, formId, token) {
@@ -13211,52 +13260,15 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   }
 
   async function copySafetyCrewSignatureLink(formId) {
-    if (!requireCloudConnection('create a crew signature link')) return;
-    const form = findProjectFieldForm(formId);
-    if (!form || !currentProject?.id) return toast('Safety sheet not found. Refresh and try again.');
-    if (!['daily-safety-meeting', 'ai-daily-safety'].includes(form.formKey)) return toast('Crew signature links are only available for daily safety sheets.');
+    const form = findProjectFieldForm(formId), projectId = currentProject?.id, uid = currentUser?.uid;
+    if (!form || !projectId || !requireCloudConnection('create a signature link')) return;
     try {
-      const data = { ...(form.documentData || {}) };
-      const token = generateSecureToken();
-      const expiresDate = signatureExpiryDate(7);
-      const requestRef = doc(db, 'publicSafetySignatures', token);
-      await setDoc(requestRef, {
-        token,
-        projectId: currentProject.id,
-        formId,
-        status: 'Pending',
-        projectName: form.projectName || currentProject.name || '',
-        formTitle: form.formTitle || 'Daily Safety Meeting',
-        safetyData: data,
-        createdAt: new Date().toISOString(),
-        expiresAt: Timestamp.fromDate(expiresDate),
-        expiresAtText: expiresDate.toISOString(),
-        createdBy: currentUser?.uid || '',
-        createdByName: currentUser?.displayName || currentUser?.email || '',
-        updatedAt: new Date().toISOString()
-      });
-      const signatureTokens = Array.from(new Set([...(Array.isArray(data._crewSignatureTokens) ? data._crewSignatureTokens : []), token]));
-      const updatedData = { ...data, _crewSignatureToken: token, _crewSignatureTokens: signatureTokens, _crewSignatureExpiresAt: expiresDate.toISOString() };
-      await updateDoc(doc(db, 'projects', currentProject.id, 'fieldForms', formId), {
-        documentData: updatedData,
-        updatedAt: serverTimestamp(),
-        updatedBy: currentUser?.uid || '',
-        updatedByName: currentUser?.displayName || currentUser?.email || ''
-      });
-      form.documentData = updatedData;
-      const link = getSafetySignatureLink(currentProject.id, formId, token);
-      const copied = await writeClipboardText(link);
-      await logAuditEvent('safety.crew_signature_link.created', {
-        projectId: currentProject.id,
-        projectName: currentProject.name || '',
-        formId,
-        expiresAt: expiresDate.toISOString()
-      });
-      toast(copied ? 'Crew signature link copied. Send it by text or email.' : 'Crew signature link created.');
-    } catch (e) {
-      console.error(e);
-      toast('Could not create crew signature link: ' + e.message);
-    }
+      const result = await protectedRecords.signature(projectId, 'safety', formId, 'create', form.recordVersion || 0);
+      if (currentProject?.id !== projectId || currentUser?.uid !== uid) return;
+      const copied = await writeClipboardText(getSafetySignatureLink(projectId, formId, result.token));
+      await loadProjectFieldForms(projectId);
+      toast(copied ? 'Crew signature link copied.' : 'Signature link created.');
+    } catch (e) { toast(e.message || 'Signature link could not be confirmed.'); }
   }
 
   // Defense in depth only: configured rules/read paths still need cutover.
@@ -13267,43 +13279,23 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   }
 
   async function syncSignedSafetyRequestsForForms(projectId, forms, requestCurrent = () => true) {
-    const uid = currentUser?.uid, authGeneration = employeeCenterAuthGeneration;
-    const current = () => !!uid && currentUser?.uid === uid && auth.currentUser?.uid === uid
-      && employeeCenterAuthGeneration === authGeneration && currentProject?.id === projectId && requestCurrent();
-    if (!current()) return;
     for (const form of forms) {
-      if (!current()) return;
-      if (!isLegacyCrewSignatureForm(form)) continue;
-      const data = form.documentData || {};
-      const tokens = Array.from(new Set([...(Array.isArray(data._crewSignatureTokens) ? data._crewSignatureTokens : []), data._crewSignatureToken].filter(Boolean)));
+      if (!requestCurrent() || currentProject?.id !== projectId) return;
+      const tokens = form.protectedCrewSignatureTokens || [];
+      let changed = false;
       for (const token of tokens) {
-        if (!current()) return;
-        try {
-          const snap = await getDoc(doc(db, 'publicSafetySignatures', token));
-          if (!current()) return;
-          if (!snap.exists()) continue;
-          const request = { ...(snap.data() || {}), id: snap.id };
-          if (request.status !== 'Signed' || request.projectId !== projectId || request.formId !== form.id) continue;
-          const currentRows = Array.isArray(form.documentData?.signIns) ? form.documentData.signIns : [];
-          const mergedData = publicSafetySignedView(request, form.documentData || {});
-          const combinedRows = mergedData.signIns;
-          if (combinedRows.length === currentRows.length) continue;
-          mergedData._crewSignatureToken = token;
-          mergedData._crewSignatureTokens = tokens;
-          if (!current() || !isLegacyCrewSignatureForm(form)) return;
-          await updateDoc(doc(db, 'projects', projectId, 'fieldForms', form.id), {
-            documentData: mergedData,
-            updatedAt: serverTimestamp(),
-            updatedBy: currentUser?.uid || '',
-            updatedByName: currentUser?.displayName || currentUser?.email || ''
-          });
-          if (!current()) return;
-          form.documentData = mergedData;
-          await logAuditEvent('safety.crew_signature.synced', { projectId, formId: form.id, signedBy: request.signedBy || '' });
-        } catch (e) {
-          if (!current()) return;
-          console.warn('Could not sync crew safety signature.');
-        }
+        if (!requestCurrent()) return;
+        const snap = await getDoc(doc(db, 'publicSafetySignatures', token));
+        if (!requestCurrent()) return;
+        if (!snap.exists() || snap.data().status !== 'Signed' || snap.data().appliedAt || snap.data().securityVersion !== 1) continue;
+        await protectedRecords.signature(projectId, 'safety', form.id, 'apply', form.recordVersion || 0, token);
+        changed = true;
+      }
+      if (changed && requestCurrent()) {
+        const refreshed = await protectedRecords.list(projectId, 'fieldForms');
+        if (!requestCurrent()) return;
+        const row = refreshed.find(row => row.id === form.id);
+        if (row) Object.assign(form, row);
       }
     }
   }
@@ -13382,57 +13374,13 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   }
 
   async function ensureGcSignatureLink() {
-    if (!selectedTicket?.projectId || !selectedTicket?.id) { toast('Open a saved ticket first.'); return; }
-    const projectRef = doc(db, 'projects', selectedTicket.projectId);
-    const snap = await getDoc(projectRef);
-    if (!snap.exists()) throw new Error('Project not found');
-    const data = snap.data() || {};
-    const tickets = Array.isArray(data.extraTickets) ? data.extraTickets : [];
-    const existing = tickets.find(t => t.id === selectedTicket.id);
-    if (!existing) throw new Error('Ticket not found');
-    const existingExpiresDate = normalizeDateValue(existing.gcSignatureExpiresAt);
-    const reuseExistingLink = !!(existing.gcSignatureToken && existingExpiresDate && existingExpiresDate.getTime() > Date.now());
-    const existingExpired = !!(existing.gcSignatureToken && !reuseExistingLink);
-    const token = reuseExistingLink ? existing.gcSignatureToken : generateSecureToken();
-    const linkCreatedAt = reuseExistingLink && existing.gcSignatureLinkCreatedAt ? existing.gcSignatureLinkCreatedAt : new Date().toISOString();
-    const expiresDate = reuseExistingLink ? existingExpiresDate : signatureExpiryDate(7);
-    const updatedTicket = {
-      ...existing,
-      gcSignatureToken: token,
-      gcSignatureLinkCreatedAt: linkCreatedAt,
-      gcSignatureExpiresAt: expiresDate.toISOString(),
-      gcSignatureLinkCreatedBy: currentUser?.uid || existing.gcSignatureLinkCreatedBy || '',
-      gcSignatureLinkCreatedByName: currentUser?.displayName || currentUser?.email || existing.gcSignatureLinkCreatedByName || '',
-      gcSignatureStatus: existingExpired ? 'Pending' : (existing.gcSignatureStatus || 'Pending')
-    };
-    await setDoc(doc(db, 'publicTicketSignatures', token), {
-      token,
-      projectId: selectedTicket.projectId,
-      ticketId: selectedTicket.id,
-      status: !existingExpired && existing.gcSignatureStatus === 'Signed' ? 'Signed' : 'Pending',
-      ticket: publicTicketSnapshot(updatedTicket, { id: selectedTicket.projectId, ...data }),
-      projectName: data.name || updatedTicket.projectName || '',
-      projectJobNumber: data.jobNumber || updatedTicket.projectJobNumber || '',
-      createdAt: linkCreatedAt,
-      expiresAt: Timestamp.fromDate(expiresDate),
-      expiresAtText: expiresDate.toISOString(),
-      createdBy: currentUser?.uid || existing.gcSignatureLinkCreatedBy || '',
-      createdByName: currentUser?.displayName || currentUser?.email || existing.gcSignatureLinkCreatedByName || '',
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
-    const updatedTickets = tickets.map(t => t.id === selectedTicket.id ? updatedTicket : t);
-    await updateDoc(projectRef, { extraTickets: updatedTickets });
-    await logAuditEvent(reuseExistingLink ? 'ticket.gc_signature_link.reused' : 'ticket.gc_signature_link.created', {
-      projectId: selectedTicket.projectId,
-      projectName: data.name || selectedTicket.projectName || '',
-      ticketId: selectedTicket.id,
-      ticketNo: updatedTicket.ticketNo || '',
-      expiresAt: expiresDate.toISOString()
-    });
-    selectedTicket = { ...selectedTicket, ...updatedTicket, projectId: selectedTicket.projectId, projectName: data.name || selectedTicket.projectName || '', projectJobNumber: data.jobNumber || selectedTicket.projectJobNumber || '' };
+    if (!selectedTicket?.projectId || !selectedTicket?.id) throw new Error('Open a saved ticket first.');
+    const { projectId, id } = selectedTicket;
+    const result = await protectedRecords.signature(projectId, 'ticket', id, 'create', selectedTicket.recordVersion || 0);
+    if (selectedTicket?.id !== id || selectedTicket?.projectId !== projectId) return;
+    selectedTicket = { ...selectedTicket, recordVersion: result.recordVersion, gcSignatureToken: result.token };
     loadProjects();
-    loadMainTickets();
-    return getTicketSignatureLink(selectedTicket.projectId, selectedTicket.id, token);
+    return getTicketSignatureLink(projectId, id, result.token);
   }
 
   async function copyGcSignatureLink() {
@@ -13655,6 +13603,8 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
 
   //  UI HELPERS 
   function showView(id) {
+    projectMfaVerification.cancel();
+    employeePhoneSetup.accountChanged();
     if (id !== 'view-employee-center' && typeof employeeCertUploadController !== 'undefined') employeeCertUploadController.reset();
     if (id !== 'view-login') retireDocumentMfaChallenge();
     closeProtectedPayrollReview();
@@ -13666,6 +13616,7 @@ if ((palPublicStartParam || palPublicNoLoginParam) && (!publicNewHireIntakeId ||
   function showLogin() { showView('view-login'); }
 
   function openNewProjectModal() {
+    if (!isCurrentProjectAdmin()) return toast('Only a verified Admin can create a project.');
     document.getElementById('modal-new-project').classList.add('open');
   }
 
@@ -17305,43 +17256,16 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
   }
 
   async function loadSafetyRecordFieldForms(current) {
-    if (typeof current !== 'function' || !current()) return;
-    const projects = (allProjects || []).map(project => ({ id: project.id, name: project.name }));
-    try {
-      const snap = await getDocs(collectionGroup(db, 'fieldForms'));
+    if (!current()) return;
+    const rows = [];
+    for (const project of allProjects || []) {
       if (!current()) return;
-      allSafetyRecordFieldForms = snap.docs.map(item => {
-        const data = item.data() || {};
-        const projectId = item.ref.parent.parent?.id || '';
-        return {
-          ...data,
-          id: item.id,
-          projectId,
-          submittedAt: safetyRecordDateValue(data.submittedAt),
-          localSubmittedAt: safetyRecordDateValue(data.localSubmittedAt)
-        };
-      }).filter(canUseLegacyFieldForm);
-    } catch (error) {
+      if (!project.approvedAccess?.[currentUser.uid]?.permissions?.includes('formsRead')) continue;
+      const forms = await protectedRecords.list(project.id, 'fieldForms');
       if (!current()) return;
-      console.warn('Collection-wide safety record load failed; trying project-by-project.');
-      const rows = [];
-      for (const project of projects) {
-        if (!current()) return;
-        try {
-          const snap = await getDocs(collection(db, 'projects', project.id, 'fieldForms'));
-          if (!current()) return;
-          snap.forEach(item => {
-            const data = item.data() || {};
-            const form = { ...data, id: item.id, projectId: project.id, projectName: data.projectName || project.name || '', submittedAt: safetyRecordDateValue(data.submittedAt), localSubmittedAt: safetyRecordDateValue(data.localSubmittedAt) };
-            if (canUseLegacyFieldForm(form)) rows.push(form);
-          });
-        } catch (projectError) {
-          if (!current()) return;
-          console.warn('Could not load safety forms for project.');
-        }
-      }
-      if (current()) allSafetyRecordFieldForms = rows;
+      rows.push(...forms.filter(canUseLegacyFieldForm));
     }
+    if (current()) allSafetyRecordFieldForms = rows;
   }
 
   async function loadSafetyRecordCenter(force = false) {
@@ -17807,6 +17731,7 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
     try {
       if (btn) { btn.disabled = true; btn.textContent = 'Creating Access...'; }
       const response = await createDailyAccessSessionCallable({
+        requestId: crypto.randomUUID().replace(/-/g, ''),
         projectId: project.id,
         workDate: draft.workDate,
         forms: { safety:draft.safety, payroll:draft.payroll, toolbox:draft.toolbox },
@@ -17876,21 +17801,24 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
   }
 
   async function loadDailyAccessSessions(showErrors = false) {
-    if (!currentUser?.uid) return;
+    const uid = currentUser?.uid, generation = employeeCenterAuthGeneration;
+    const current = () => !!uid && currentUser?.uid === uid && auth.currentUser?.uid === uid && employeeCenterAuthGeneration === generation;
+    if (!current()) return;
     try {
-      const snap = await getDocs(query(collection(db, 'dailyAccessSessions'), where('createdBy', '==', currentUser.uid)));
-      const sessions = snap.docs.map(row => ({ id:row.id, ...row.data() })).sort((a,b) => Date.parse(sessionDateValue(b.createdAt) || b.createdAtText || '') - Date.parse(sessionDateValue(a.createdAt) || a.createdAtText || ''));
-      for (const session of sessions.slice(0, 40)) {
-        try {
-          const submissions = await getDocs(collection(db, 'dailyAccessSessions', session.id, 'submissions'));
-          session.submissions = submissions.docs.map(row => ({ id:row.id, ...row.data() }));
-        } catch (e) { session.submissions = []; }
+      const sessions = [];
+      for (const project of allProjects || []) {
+        if (!project.approvedAccess?.[uid]?.permissions?.includes('crewManage')) continue;
+        const response = await protectedRecords.listCrew(project.id);
+        if (!current()) return;
+        sessions.push(...response.sessions);
       }
+      if (!current()) return;
       dailyAccessSessions = sessions;
       renderDailyAccessSessions();
-    } catch (e) {
-      console.error('Could not load daily access sessions', e);
-      if (showErrors) toast('Could not refresh daily crew access sessions.');
+    } catch {
+      if (!current()) return;
+      dailyAccessSessions = []; renderDailyAccessSessions();
+      if (showErrors) toast('Could not refresh authorized crew sessions.');
     }
   }
 
@@ -17900,7 +17828,7 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
     const status = session.status || 'Active';
     const crewRows = includeCrew && submissions.length ? `<div style="width:100%;margin-top:12px;display:grid;gap:9px;">${submissions.map(row => `
       <div class="operations-doc-choice" style="display:grid;grid-template-columns:minmax(160px,1fr) repeat(3,minmax(100px,.55fr)) auto;">
-        <div><strong>${esc(row.employeeName || '')}</strong><small>${esc(row.unionLocal || '')} | SSN ending ${esc(row.last4Ssn || '')}</small></div>
+        <div><strong>${esc(row.employeeName || '')}</strong><small>${esc(row.unionLocal || '')} | ${row.corrected ? 'Recorded time correction' : 'Signed check-in'}</small></div>
         <div class="field"><label>Time In</label><input id="daily-access-in-${esc(row.id)}" type="time" value="${esc(row.timeIn || '')}" /></div>
         <div class="field"><label>Time Out</label><input id="daily-access-out-${esc(row.id)}" type="time" value="${esc(row.timeOut || '')}" /></div>
         <div><strong>${esc(row.totalHours || '')}</strong><small>Total hours</small></div>
@@ -17951,7 +17879,10 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
     const timeOut = document.getElementById(`daily-access-out-${submissionId}`)?.value || '';
     if (!timeIn || !timeOut) return toast('Enter both time in and time out.');
     try {
-      await updateDailyAccessSubmissionCallable({ token, submissionId, timeIn, timeOut });
+      const row = dailyAccessSessions.find(session => session.id === token)?.submissions?.find(item => item.id === submissionId);
+      const reason = prompt('Reason for recording these payroll times (the original signed check-in remains unchanged):');
+      if (!reason) return;
+      await updateDailyAccessSubmissionCallable({ token, submissionId, timeIn, timeOut, reason, expectedVersion: row?.correctionVersion || 0 });
       await loadDailyAccessSessions();
       toast('Employee payroll time updated.');
     } catch (e) { toast(e?.message || 'Could not update payroll time.'); }
@@ -18162,12 +18093,17 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
 
   async function saveProjectFieldFormOrQueue(project, payload, label = 'field form') {
     if (!fieldWorkflowWriteAllowed(PAL_FIELD_WORKFLOW_DELIVERY_MODE,'legacy')) throw new Error(FIELD_WORKFLOW_HOLD_MESSAGE);
+    if (['daily-payroll', 'weekly-payroll', 'expense-report', 'foreman-expense-report'].includes(payload.formKey)) {
+      if (navigator.onLine === false) throw new Error('Reconnect and verify your identity before saving payroll.');
+      const result = await protectedRecords.save(project.id, 'fieldForms', payload);
+      return { saved: true, id: result.id };
+    }
     if (!canUseLegacyFieldForm(payload)) throw new Error(LEGACY_INCIDENT_UNAVAILABLE);
     if (navigator.onLine === false) {
       queueCloudWrite({ kind: 'projectFieldForm', projectId: project.id, projectName: project.name || '', label, payload });
       return { queued: true };
     }
-    const docRef = await addDoc(collection(db, 'projects', project.id, 'fieldForms'), {
+    const docRef = await protectedRecords.save(project.id, 'fieldForms', {
       ...payload,
       updatedAt: serverTimestamp(),
       submittedAt: serverTimestamp()
@@ -18182,7 +18118,7 @@ ${data.notes || 'Please make sure all cards/photos are clear and readable.'}`;
       queueCloudWrite({ kind: 'projectReport', projectId: project.id, projectName: project.name || '', label, payload });
       return { queued: true };
     }
-    const docRef = await addDoc(collection(db, 'projects', project.id, 'reports'), {
+    const docRef = await protectedRecords.save(project.id, 'reports', {
       ...payload,
       createdAt: serverTimestamp()
     });
