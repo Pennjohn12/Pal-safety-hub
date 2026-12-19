@@ -1,5 +1,5 @@
 'use strict';
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const p = require('./project-record-policy');
 const { normalizeDailyAccessSubmission, dailyAccessReceiptId, evaluateDailyAccessTransaction } = require('./public-capability-policy');
 function crewWork(data) {
@@ -11,7 +11,7 @@ function createProjectCrewService({ db, records, timestamp, fromDate, now = () =
   const sessionRef = token => db.collection('dailyAccessSessions').doc(p.id(token));
   const payrollAllowed = (c, actor, permission) => {
     p.requirePermission(c.project, c.profile, actor.uid, permission);
-    if (!actor.freshMfa) p.fail('permission-denied', 'Verify your identity again before accessing payroll.');
+    if (actor.freshMfa !== true) p.fail('permission-denied', 'Verify your identity again before accessing payroll.');
   };
   function audit(tx, actor, projectId, action, ref, details = {}) {
     tx.create(db.collection('projectSecurityOperations').doc(ref), { actorUid: actor.uid, projectId, action, createdAt: timestamp(), ...details });
@@ -120,13 +120,16 @@ function createProjectCrewService({ db, records, timestamp, fromDate, now = () =
     });
   }
   async function list(actor, data) {
+    const payroll = data.payroll === true;
     return db.runTransaction(async tx => {
       const c = await records.context(tx, actor, data.projectId, 'crewManage');
-      if (data.payroll === true) payrollAllowed(c, actor, 'payrollRead');
+      if (payroll) payrollAllowed(c, actor, 'payrollRead');
       const sessions = await tx.get(db.collection('dailyAccessSessions').where('projectId', '==', data.projectId).limit(40));
-      const result = [];
+      const result = [], viewed = [];
       for (const doc of sessions.docs) {
         const s = doc.data(), submissions = await tx.get(doc.ref.collection('submissions').limit(150));
+        const payrollSession = payroll && s.securityVersion === 1 && s.forms.some(f => f.key === 'payroll');
+        let disclosed = 0;
         const corrections = await tx.get(doc.ref.collection('timeCorrections').limit(150));
         const correctionsById = new Map(corrections.docs.map(d => [d.id, d.data()]));
         const rows = submissions.docs.map(doc => {
@@ -134,12 +137,20 @@ function createProjectCrewService({ db, records, timestamp, fromDate, now = () =
           const view = { id: doc.id, employeeName: row.employeeName || '', unionLocal: row.unionLocal || '', timeIn: row.timeIn || '',
             timeOut: row.timeOut || '', totalHours: row.totalHours || '', correctionVersion: change?.recordVersion || 0 };
           if (change) Object.assign(view, { timeIn: change.timeIn, timeOut: change.timeOut, totalHours: change.totalHours, corrected: true });
-          if (data.payroll === true) view.last4Ssn = row.last4Ssn || '';
+          if (payrollSession && Array.isArray(row.confirmedFormKeys) && row.confirmedFormKeys.includes('payroll')
+              && typeof row.last4Ssn === 'string' && /^\d{4}$/.test(row.last4Ssn)) {
+            view.last4Ssn = row.last4Ssn;
+            disclosed++;
+          }
           return view;
         });
+        // A session ID is also a crew access link. Keep it out of the read log.
+        if (disclosed) viewed.push({ sessionHash: createHash('sha256').update(doc.id).digest('hex'), count: disclosed });
         result.push({ ...publicResult(s), id: doc.id, projectId: s.projectId, forms: s.forms.map(f => ({ title: f.title })),
           status: s.status, createdAtText: s.createdAtText, submissions: rows });
       }
+      // Commit the audit with the protected read before returning any results.
+      if (payroll) audit(tx, actor, data.projectId, 'payroll.viewed', 'payroll_read_' + randomUUID(), { source: 'crew', viewed });
       return { sessions: result };
     });
   }
